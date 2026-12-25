@@ -75,6 +75,45 @@ class ServiceTests(WorkspaceTest):
             self.assertEqual(r.status, status, msg=raw[:140])
             return json.loads(raw) if "json" in r.getheader("Content-Type", "") else raw
 
+    def test_local_models_and_music_without_mlx(self):
+        inv = self.cli("models", "--verify")
+        self.assertFalse(any(m["available"] for m in inv["models"]))
+        self.assertEqual(len(inv["models"]), 3)
+        self.get(
+            "models/default", post={"model": "../../x", "project": "A", "task": "music"}, status=400
+        )
+        self.get(
+            "generate", post={"task": "music", "model": "small-sfx", "prompt": "stars"}, status=400
+        )
+        self.assertEqual(self.cli("jobs"), [])
+        song = self.cli("import", "tone.wav", "--usage", "music", "--project", "A")["id"]
+        config = [
+            "music",
+            song,
+            "--project",
+            "A",
+            "--start",
+            ".01",
+            "--end",
+            ".09",
+            "--crossfade-ms",
+            "4",
+        ]
+        plan = self.cli(*config)
+        self.assertEqual(plan["loop_frames"], 1280)
+        self.assertEqual(self.cli("music-history", song)["exports"], [])
+        self.cli(*config, "--save")
+        pkg = self.cli("music", song, "--export")
+        self.assertEqual(pkg["loop_frames"], 1280)
+        raw = self.get(f"music/{song}/{pkg['version']}/loop?project=A")
+        preview = self.get(
+            "music/preview", post=dict(id=song, project="A", settings=plan["settings"], part="loop")
+        )
+        self.assertEqual(raw, preview)
+        self.assertEqual(len(self.get("peaks/" + song + "?bins=4096")["peaks"]), 4096)
+        self.get("peaks/" + song + "?bins=99999999", status=400)
+        self.get("music/preview", post=dict(id=song, settings={"start": 1}), status=400)
+
     def test_production_commands_and_range_playback(self):
         asset = self.add("Floor", "A")["id"]
         mix = self.base / "mix.json"

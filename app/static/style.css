@@ -2292,3 +2292,178 @@ dialog:has(#recipe) {
     gap: 3px;
   }
 }
+
+.mark.music {
+  background: #223934;
+  color: #73dbc6;
+  border-color: #35544e;
+}
+.generator .heading {
+  gap: 10px;
+  justify-content: space-between;
+}
+#taskChoice {
+  flex: 1;
+  max-width: 268px;
+}
+#taskChoice button {
+  gap: 6px;
+  min-height: 34px;
+}
+#modelsInfo {
+  white-space: nowrap;
+  gap: 4px;
+  font-size: 12px;
+}
+#modelsInfo svg {
+  width: 13px;
+}
+.genPair,
+.genTrio {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: end;
+}
+.genTrio {
+  grid-template-columns: minmax(106px, 1.35fr) minmax(70px, 0.88fr) minmax(70px, 1fr);
+  gap: 9px;
+}
+.generator .genPair > *,
+.generator .genTrio > * {
+  min-width: 0;
+}
+.generator .genPair label,
+.generator .genTrio label {
+  font-size: 12px;
+  color: #c8cdd6;
+}
+.generator .genPair :is(select, input),
+.generator .genTrio :is(select, input) {
+  width: 100%;
+  height: 36px;
+  font-size: 13px;
+  padding-left: 10px;
+  color: var(--fg);
+}
+.generator .genPair label input,
+.generator .genTrio label :is(input, select) {
+  margin-top: 7px;
+}
+.generator .genPair .labelLine {
+  min-height: 23px;
+  gap: 2px;
+}
+.generator .genPair .small {
+  font-size: 11px;
+  gap: 2px;
+  padding: 0 3px;
+}
+.generator .genPair svg {
+  width: 13px;
+  height: 13px;
+}
+#modelReason {
+  margin-top: 9px;
+  text-align: left;
+  overflow-wrap: anywhere;
+  color: #eaba95;
+}
+#musicHint {
+  display: block;
+  margin-top: 8px;
+  font-size: 12px;
+}
+#taskChoice svg {
+  width: 15px;
+  height: 15px;
+}
+#duration {
+  width: 52px;
+}
+#composer .generateBar {
+  background: linear-gradient(transparent, var(--panel) 20%);
+  padding: 10px 0 9px;
+  position: sticky;
+  bottom: -2px;
+  z-index: 2;
+}
+#composer .field {
+  margin-top: 12px;
+}
+#composer #prompt {
+  min-height: 84px;
+  height: 94px;
+}
+#composer .credit {
+  margin-top: 3px;
+}
+.modelEntry {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--edge);
+  margin-bottom: 10px;
+}
+.modelEntry small {
+  color: var(--mute);
+}
+.modelEntry p {
+  color: #cbd0d7;
+  font: 12px/1.45 var(--mono);
+  overflow-wrap: anywhere;
+  margin: 6px 0;
+}
+@media (max-width: 1060px) {
+  .genPair {
+    gap: 8px;
+  }
+  #taskChoice button {
+    font-size: 12px;
+  }
+  #taskChoice svg {
+    display: none;
+  }
+}
+@media (max-width: 420px) {
+  .genTrio {
+    gap: 6px;
+  }
+  .generator .genTrio select {
+    padding-right: 21px;
+  }
+  .generator .genPair .small {
+    font-size: 11px;
+  }
+  #taskChoice {
+    max-width: 210px;
+  }
+}
+@media (max-width: 350px) {
+  .generator .genPair .small svg {
+    display: none;
+  }
+  #taskChoice button {
+    padding: 0 2px;
+  }
+  #modelsInfo svg {
+    display: none;
+  }
+  .genTrio {
+    grid-template-columns: 1.5fr 1fr 1fr;
+  }
+  .generator .genTrio :is(select, input) {
+    font-size: 12px;
+    padding-left: 5px;
+  }
+}
+
+@media (max-width: 850px) {
+  #composer .generateBar {
+    position: static;
+  }
+}
+#composer .genPair label {
+  display: block;
+}
+#composer .genPair input {
+  scroll-margin-block-end: 78px;
+}

@@ -28,6 +28,25 @@ class OfflineTranslationTests(TestCase):
             "no background music or human voices", prompts.translate("挥刀破风，无背景音乐和人声")
         )
 
+    def test_game_score_vocabulary_offline(self):
+        with patch.object(prompts, "_infer", side_effect=AssertionError("should use glossary")):
+            en = prompts.translate("国风背景音乐，古琴、竹笛与琵琶，稀疏的战鼓，无人声，适合循环播放。")
+            for phrase in (
+                "Chinese",
+                "guqin",
+                "bamboo flute",
+                "pipa",
+                "war drums",
+                "no human voices",
+                "loop",
+            ):
+                self.assertIn(phrase, en)
+            self.assertEqual(
+                prompts.translate("纯器乐，二胡和古筝，无歌词"),
+                "instrumental only, erhu and guzheng, no lyrics",
+            )
+            self.assertIn("no background music", prompts.translate("挥刀破风，无背景音乐"))
+
     def test_mixed_prompt_with_timing(self):
         en = prompts.translate("金属撞击，duration 0.5 s, 44.1 kHz，低沉的龙吟")
         self.assertEqual(en, "metal impact, duration 0.5 s, 44.1 kHz, deep dragon roar")

@@ -151,6 +151,27 @@ def attach_review(args):
 def run(args):
     cmd = args.cmd
     connect()
+    if cmd in ("music", "music-history"):
+        ctx = options(args, "id", "project")
+        history = request("music/" + ident(args.id) + "?" + urlencode(options(args, "project")))
+        if cmd == "music-history":
+            return history
+        settings = {} if args.reset else (history["settings"] or {})
+        settings.update(
+            options(args, "start", "end", "crossfade_ms", "gain_db", "bpm", "meter", "grid", "notes")
+        )
+        if args.save:
+            return request("music/save", dict(**ctx, settings=settings, expected=history["token"]))
+        return request("music/export" if args.export else "music/plan", dict(**ctx, settings=settings))
+    if cmd == "models":
+        return request(
+            "models?" + urlencode({"project": args.project, "verify": int(args.verify)}), timeout=600
+        )
+    if cmd == "model-default":
+        return request("models/default", options(args, "task", "model", "project"))
+    if cmd == "retry":
+        job = request("retry", {"id": args.id})
+        return job if args.no_wait else wait_for(job, args.timeout)
     if cmd in ("mix", "mixes", "select"):
         context = options(args, "id", "project")
         if cmd == "mixes":
@@ -211,7 +232,7 @@ def run(args):
     if cmd == "projects":
         return request("summary")["projects"]
     if cmd == "status":
-        return request("summary")
+        return {**request("summary"), "inventory": request("models")}
     if cmd == "evidence":
         return request(f"items/{ident(args.id)}/evidence/{args.index}")
     if cmd == "show":
@@ -233,6 +254,7 @@ def run(args):
             "collection",
             "kind",
             "usage",
+            "model",
             "clip",
             "at",
             "tolerance",
@@ -265,6 +287,11 @@ def run(args):
                 args,
                 "prompt",
                 "caption",
+                "task",
+                "model",
+                "bpm",
+                "meter",
+                "structure",
                 "project",
                 "title",
                 "count",
@@ -327,7 +354,7 @@ def parser():
     ingest.add_argument("--parent", action="append", default=[], help="原料 ID，可重复")
     ingest.add_argument("--ref", action="append", default=[], help="配方相对路径或来源说明，可重复")
     ingest.add_argument(
-        "--usage", choices=("import", "baseline", "game", "take", "source"), default="import"
+        "--usage", choices=("import", "baseline", "game", "take", "source", "music"), default="import"
     )
     ingest.add_argument("--collection", default="", help="项目内分组")
     commands.add_parser("status", help="当前工作区统计与模型状态")
@@ -361,6 +388,8 @@ def parser():
                 "batch",
                 "sha256",
                 "prompt_id",
+                "revision",
+                "weights_sha256",
             ),
         )
         listing.add_argument("--project", help="关联项目，空字符串表示通用素材")
@@ -368,20 +397,51 @@ def parser():
         listing.add_argument("--clip", help="复听片段编号")
         listing.add_argument("--at", type=float, help="复听时间点，秒")
         listing.add_argument("--tolerance", type=float, help="时间点前后允许误差，秒")
+        listing.add_argument("--model", help="按保存的模型 ID 或已支持的简称筛选")
         listing.add_argument("--kind", choices=("import", "generated"))
-        listing.add_argument("--usage", choices=("source", "game", "take", "baseline", "import"))
+        listing.add_argument(
+            "--usage", choices=("source", "game", "take", "baseline", "import", "music")
+        )
         listing.add_argument("--favorites", action="store_true")
         listing.add_argument("--order", choices=("new", "old", "title"))
         listing.add_argument("--limit", type=int, default=50 if paged else None)
         listing.add_argument("--offset", type=int, default=0)
     commands.add_parser("translate", help="预览英文提示词").add_argument("prompt")
-    gen = commands.add_parser("generate", help="生成音效，默认等待完成")
-    gen.add_argument("prompt", help="中文或英文音效描述")
+    hist = commands.add_parser("music-history", help="查看音乐标记和分段导出记录")
+    song = commands.add_parser("music", help="预检、保存或导出音乐分段")
+    for command in (song, hist):
+        command.add_argument("id")
+        command.add_argument("--project")
+    for opt in ("start", "end", "grid", "gain-db", "crossfade-ms", "bpm"):
+        song.add_argument("--" + opt, type=float)
+    song.add_argument("--meter", choices=("2/4", "3/4", "4/4", "6/8", "free"))
+    song.add_argument("--notes")
+    song.add_argument("--reset", action="store_true", help="从全曲参数开始")
+    action = song.add_mutually_exclusive_group()
+    action.add_argument("--save", action="store_true")
+    action.add_argument("--export", action="store_true")
+    registry = commands.add_parser("models", help="列出本地模型、任务能力、修订和项目默认值")
+    registry.add_argument("--project", default="")
+    registry.add_argument("--verify", action="store_true", help="读取权重并与来源清单核对")
+    default = commands.add_parser("model-default", help="设置项目默认模型，auto 恢复自动选择")
+    default.add_argument("task", choices=("sfx", "music"))
+    default.add_argument("model")
+    default.add_argument("--project", default="")
+    retry = commands.add_parser("retry", help="重试未完成的变体")
+    retry.add_argument("id")
+    retry.add_argument("--no-wait", action="store_true")
+    gen = commands.add_parser("generate", help="生成音效或背景音乐，默认等待完成")
+    gen.add_argument("--task", choices=("sfx", "music"), default="sfx")
+    gen.add_argument("--model", help="模型标识或简称，默认沿用项目设置")
+    gen.add_argument("--bpm", type=float, help="期望速度 30–240")
+    gen.add_argument("--meter", choices=("2/4", "3/4", "4/4", "6/8", "free"))
+    gen.add_argument("--structure", choices=("loop", "theme", "ambient"))
+    gen.add_argument("prompt", help="中文或英文描述")
     gen.add_argument("--caption", help="手动指定发给模型的英文描述")
     gen.add_argument("--project", default="", help="归入项目，默认通用")
     gen.add_argument("--collection", help="项目内分组")
-    gen.add_argument("--title", help="音效名称")
-    gen.add_argument("--duration", type=float, default=3, help="时长（0.3 至 60 秒）")
+    gen.add_argument("--title", help="素材名称")
+    gen.add_argument("--duration", type=float, help="音效 0.3–60 秒，音乐 4 秒起，最长时长见 models")
     gen.add_argument("--count", type=int, default=1, choices=range(1, 9), help="变体数量")
     gen.add_argument("--seed", type=int, help="指定起始种子，默认随机")
     gen.add_argument("--steps", type=int, default=8, help="推理步数")
@@ -391,7 +451,7 @@ def parser():
     commands.add_parser("cancel", help="请求取消任务").add_argument("id")
     wait = commands.add_parser("wait", help="等待任务并返回结果")
     wait.add_argument("id")
-    for command in (gen, wait):
+    for command in (gen, wait, retry):
         command.add_argument(
             "--timeout", type=int, default=1800, help="等待秒数，默认 1800，超时不取消"
         )
@@ -482,7 +542,7 @@ def main():
     try:
         result = run(args)
         print(json.dumps(without_peaks(result), ensure_ascii=False, allow_nan=False))
-        if args.cmd in ("generate", "wait") and result["status"] in ("error", "cancelled"):
+        if args.cmd in ("generate", "wait", "retry") and result["status"] in ("error", "cancelled"):
             return 1
         return 0
     except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError) as exc:

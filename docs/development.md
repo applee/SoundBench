@@ -6,6 +6,7 @@
 - `app/store.py` 维护工作区、原件、任务和导出。活跃素材的 `project_id` 与 `project_ids` 决定关联关系，标注按项目和素材 ID 独立保存。只修改标注不会重写原声。
 - `app/catalog.py` 将有效记录派生为 SQLite 索引，按素材与各项目视图建立检索文档。短中文词使用相邻双字，较长文字使用 FTS5 trigram 和字面复核，单字使用子串查询。SQLite 缺少相应全文扩展时回退到字面匹配。普通修改只更新一条素材的文档。打开工作区仍需读取清单并与索引指纹比较。
 - `app/mixer.py` 和 `app/spatial.py` 渲染受限的数值配方。`app/production.py` 管理只增不改的合成版本和选版历史。`app/reviews.py` 管理本地视频、音轨和逐点审核。`app/delivery.py` 校验交付计划并发布包。
+- `app/models.py` 注册任务能力、文件检查和项目偏好。`app/music.py` 在整采样帧上计算分段、交叉淡化和接缝试听。`app/static/music.js` 使用 Web Audio 播放服务器渲染的实际结果。
 - `app/transfer.py` 处理旧库预检、复制、校验、工作区备份和恢复。迁移代码与具体游戏、角色和目录无关。
 - `app/server.py` 只监听本机地址。`app/control.py` 检查工作区和端口身份，`app/cli.py` 复用 HTTP 接口。离线维护命令直接处理工作区。`service` 和 `soundbench` 读取本机配置。
 - `app/static/` 为原生 HTML、CSS、JavaScript，无前端构建步骤。`core.js` 提供状态、图标和请求函数，`player.js` 负责播放编辑，`generator.js` 负责生成，`inspector.js` 负责关系与标注，`app.js` 负责检索、项目和页面启动。
@@ -34,7 +35,7 @@ export CHROME_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome
 node tests/browser.cjs
 ```
 
-测试会创建两个示例项目，使用临时端口，覆盖分页、事件、筛选、来源跳转、跨项目草稿、A/B、导入、导出与窄屏操作。结束时只停止测试工作区。失败时保留诊断目录。界面宽度模拟不代表移动设备实测。
+测试会创建两个示例项目，使用临时端口，覆盖分页、事件、筛选、来源跳转、跨项目草稿、A/B、导入、合成选版、视频审核、增量交付、无模型模式、音乐标记、分段导出与窄屏操作。结束时只停止测试工作区。失败时保留诊断目录。界面宽度模拟不代表移动设备实测。
 
 ## 维护注意事项
 

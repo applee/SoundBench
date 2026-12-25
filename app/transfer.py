@@ -12,7 +12,7 @@ from graphlib import CycleError, TopologicalSorter
 from hashlib import sha256
 from pathlib import Path
 
-from . import dsp
+from . import dsp, models
 from .config import HOME, exclusive_workspace, outside_code, require_workspace
 from .delivery import check_packages
 from .projects import Projects
@@ -111,7 +111,18 @@ def checked_copy(src, dst, fingerprint):
 
 
 def verify(db):
-    errors = db.warnings[:] + db.production.verify() + db.reviews.verify() + check_packages(db)
+    errors = (
+        db.warnings[:]
+        + db.production.verify()
+        + db.music.verify()
+        + db.reviews.verify()
+        + check_packages(db)
+    )
+    for project in db.registry.by_id.values():
+        try:
+            models.preferences(db, project)
+        except (ValueError, TypeError, OSError, KeyError) as exc:
+            errors.append(f"项目模型设置异常 {project} · {exc}")
     for asset, item in db.items.items():
         if digest(db.source(asset)) != item["sha256"]:
             errors.append(f"{asset} WAV 摘要不匹配")

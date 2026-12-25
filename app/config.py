@@ -9,7 +9,7 @@ from pathlib import Path
 
 from .records import BASE, SCHEMA, ident, read_json
 
-RELEASE = "0.2.0"
+RELEASE = "0.3.0"
 DATA = Path(os.environ.get("SOUNDBENCH_DATA", "~/SoundBenchData")).expanduser().absolute()
 HOME = Path(os.environ.get("SOUNDBENCH_HOME", DATA / "workspace")).expanduser().absolute()
 MODELS = Path(os.environ.get("SOUNDBENCH_MODELS", DATA / "models")).expanduser().absolute()
@@ -60,41 +60,9 @@ def exclusive_workspace(root):
 
 
 def model_info():
-    from importlib.util import find_spec
-    from platform import machine, system
+    """Keep the original Medium capability in /summary for older clients."""
+    from .models import inspect, translation_available
 
-    path = MODELS / "stable-audio-3-medium"
-    manifest = MODELS / "stable-audio-3-medium.manifest.json"
-    info = dict(
-        id=MODEL,
-        name="Stable Audio 3 Medium",
-        revision=None,
-        available=False,
-        translation=(MODELS / "translation" / "model.bin").is_file()
-        and bool(find_spec("ctranslate2") and find_spec("sentencepiece")),
-    )
-    if system() != "Darwin" or machine() != "arm64":
-        info["reason"] = "本地生成需要 Apple 芯片的 Mac"
-    elif not (find_spec("mlx_audio") and find_spec("mlx")):
-        info["reason"] = "未安装可选 MLX 依赖"
-    elif not all(
-        (path / filename).is_file()
-        for filename in (
-            "model.safetensors",
-            "config.json",
-            "t5gemma-b-b-ul2/model.safetensors",
-            "t5gemma-b-b-ul2/tokenizer.json",
-        )
-    ):
-        info["reason"] = "未配置本地音效模型"
-    else:
-        if manifest.is_file():
-            try:
-                source = read_json(manifest)
-                if source.get("id") != MODEL:
-                    raise ValueError("模型名与清单不符")
-                info["revision"] = source.get("sha")
-            except (AttributeError, OSError, ValueError):
-                return {**info, "reason": "模型来源清单无效"}
-        info.update(available=True, reason="")
+    info = inspect(MODEL)
+    info["translation"] = translation_available()
     return info

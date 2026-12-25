@@ -138,6 +138,11 @@ def validate_record(item, path):
         raise ValueError("缺少本地 WAV 原件")
     text(item["title"], 80)
     text(item["created"])
+    if "music" in item and not isinstance(item["music"], dict):
+        raise ValueError("配乐参数无效")
+    for attr in ("model", "revision", "weights_sha256"):
+        if item.get(attr) is not None:
+            text(item[attr], 512, False)
     text(item["prompt"], 1600, False)
     text(item["caption"], 2000, False)
     if item["kind"] not in ("generated", "import") or type(item["favorite"]) is not bool:
@@ -146,7 +151,7 @@ def validate_record(item, path):
         raise ValueError("波形数据无效")
     for peak in item["peaks"]:
         numeric(peak, 0, 1, "波形")
-    numeric(item["duration"], 0, 120, "时长")
+    numeric(item["duration"], 0, 380, "时长")
     numeric(item["peak_db"], -200, 10, "峰值")
     numeric(item["sample_rate"], 8000, 192000, "采样率")
     numeric(item["channels"], 1, 2, "声道", True)
@@ -161,7 +166,7 @@ def provenance(item):
     item["parents"] = parents
     item["refs"] = strings(item.get("refs", []), 500, 1024)
     item.setdefault("type", "source" if item["kind"] == "generated" else "import")
-    if item["type"] not in ("source", "import", "take", "game", "baseline"):
+    if item["type"] not in ("source", "import", "take", "game", "baseline", "music"):
         raise ValueError("未知的用途分类")
 
 

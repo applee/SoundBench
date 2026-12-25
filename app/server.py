@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import dsp
+from . import dsp, models
 from .config import HOME, HOST, PORT, RELEASE, exclusive_workspace, instance, model_info
 from .jobs import Runner, translate_prompt
 from .records import BASE, ident, text
@@ -26,7 +26,7 @@ FILES = {
     "/style.css": ("style.css", "text/css"),
     "/icon.svg": ("icon.svg", "image/svg+xml"),
 }
-for page in ("mix", "review", "delivery"):
+for page in ("mix", "review", "delivery", "music"):
     FILES["/" + page] = ("desk.html", "text/html")
 FILES["/desk.css"] = ("desk.css", "text/css")
 for name in (
@@ -36,6 +36,7 @@ for name in (
     "inspector.js",
     "desk.js",
     "mix.js",
+    "music.js",
     "review.js",
     "delivery.js",
 ):
@@ -137,8 +138,20 @@ class Handler(BaseHTTPRequestHandler):
                 if "app" in info:
                     info.update(model=model_info(), instance=self.server.identity, release=RELEASE)
                 return self.send_data(info)
+            if route == "/api/models":
+                return self.send_data(models.inventory(db, arg("project"), verify=arg("verify") == "1"))
             if route == "/api/items":
-                fields = ("q", "field", "project", "collection", "kind", "usage", "clip", "order")
+                fields = (
+                    "q",
+                    "field",
+                    "project",
+                    "collection",
+                    "kind",
+                    "usage",
+                    "model",
+                    "clip",
+                    "order",
+                )
                 values = {name: arg(name) for name in fields if name in query}
                 for name, cast in (
                     ("at", float),
@@ -149,6 +162,8 @@ class Handler(BaseHTTPRequestHandler):
                     if name in query:
                         values[name] = cast(arg(name))
                 values["favorite"] = arg("favorite") in ("1", "true")
+                if values.get("model") in tuple(m.slug for m in models.REGISTRY):
+                    values["model"] = models.resolve(values["model"]).id
                 return self.send_data(db.search(**values))
             if route.startswith("/api/items/"):
                 pieces = route.removeprefix("/api/items/").split("/")
@@ -164,6 +179,14 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_data(db.reviews.detail(pieces[0]))
                 if len(pieces) == 2:
                     return self.media(*db.reviews.media(*pieces))
+            if route.startswith("/api/music/"):
+                pieces = route.removeprefix("/api/music/").split("/")
+                asset = ident(pieces[0])
+                project = arg("project") if "project" in query else db.get(asset)["project"]
+                if len(pieces) == 1:
+                    return self.send_data(db.music.history(asset, project))
+                if len(pieces) == 3:
+                    return self.media(db.music.file(asset, project, pieces[1], pieces[2]), "audio/wav")
             if route.startswith("/api/mixes/"):
                 pieces = route.removeprefix("/api/mixes/").split("/")
                 asset = ident(pieces[0])
@@ -251,6 +274,18 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(size))
             if not isinstance(data, dict):
                 raise ValueError("请提供对象参数")
+            if route == "/api/models/default":
+                return self.send_data(models.set_default(db, data))
+            if route == "/api/retry":
+                return self.send_data(runner.retry(data.get("id")))
+            if route == "/api/music/plan":
+                return self.send_data(db.music.plan(data))
+            if route == "/api/music/save":
+                return self.send_data(db.music.save(data))
+            if route == "/api/music/preview":
+                return self.send_data(db.music.preview(data), "audio/wav")
+            if route == "/api/music/export":
+                return self.send_data(db.music.export(data))
             if route == "/api/mix":
                 return self.send_data(db.production.save_mix(data))
             if route == "/api/mix/preview":
@@ -281,7 +316,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_data(db.export(data))
             if route == "/api/reveal":
                 location = db.exports
-                if data.get("delivery"):
+                if data.get("music"):
+                    location = db.music.file(
+                        data.get("item"), data.get("project"), data["music"], "loop"
+                    ).parent
+                elif data.get("delivery"):
                     rec = next(
                         (
                             r

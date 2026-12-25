@@ -74,6 +74,14 @@ class CatalogTests(WorkspaceTest):
         self.assertEqual(search()["total"], 3, "关联同一原声不应重复计数")
         self.assertEqual(search(q="拔剑", kind="import")["total"], 0)
 
+    def test_model_and_verified_revision_are_searchable_without_partial_numeric_hits(self):
+        a = self.add("Wind", model="test-a", revision="11" * 20, weights_sha256="33" * 32)
+        self.add("Wind other", model="test-b")
+        for q in ("11" * 20, "33" * 32):
+            self.assertEqual([i["id"] for i in self.studio.search(q=q)["items"]], [a["id"]])
+        self.assertEqual(self.studio.search(q="11")["total"], 0)
+        self.assertEqual(self.studio.search(q="wind", model="test-a")["total"], 1)
+
     def test_variant_number_matches_titles_not_random_ids_or_seed_fragments(self):
         self.add("候选 01")
         other = self.add("候选 02", batch="0123456789abcdefabcd", seed=5012, revision="01cc")

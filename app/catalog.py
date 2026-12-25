@@ -12,14 +12,17 @@ from itertools import pairwise
 
 from .records import directory, key, numeric, safe_path, text
 
-VERSION = 3
+VERSION = 6
 HAN = re.compile(r"[\u3400-\u9fff\uf900-\ufaff]")
 DDL = """
 CREATE TABLE assets (
     id TEXT PRIMARY KEY, created TEXT NOT NULL, kind TEXT NOT NULL, type TEXT NOT NULL,
     favorite INTEGER NOT NULL, seed INTEGER, batch TEXT, sha256 TEXT, signature TEXT NOT NULL,
-    prompt_id TEXT
+    prompt_id TEXT, model TEXT, revision TEXT, weights_sha256 TEXT
 );
+CREATE INDEX by_model ON assets(model);
+CREATE INDEX by_revision ON assets(revision);
+CREATE INDEX by_weights ON assets(weights_sha256);
 CREATE INDEX chronology ON assets(created DESC,id);
 CREATE INDEX by_pair ON assets(prompt_id);
 CREATE INDEX by_seed ON assets(seed);
@@ -50,6 +53,8 @@ FIELDS = {
     "id": "id",
     "batch": "batch",
     "sha256": "sha256",
+    "revision": "revision",
+    "weights_sha256": "weights_sha256",
     "prompt_id": "prompt_id",
 }
 
@@ -103,7 +108,7 @@ class Catalog:
     def _insert(db, item, views, fingerprint, fts):
         asset = item["id"]
         db.execute(
-            "INSERT INTO assets VALUES(?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO assets VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 asset,
                 item["created"],
@@ -115,6 +120,9 @@ class Catalog:
                 item["sha256"],
                 fingerprint,
                 prompt_id(item),
+                item.get("model"),
+                item.get("revision"),
+                item.get("weights_sha256"),
             ),
         )
         db.executemany("INSERT INTO links VALUES(?,?)", ((p, asset) for p in item["parents"]))
@@ -131,6 +139,8 @@ class Catalog:
                 item["title"],
                 project,
                 item.get("model"),
+                item.get("task"),
+                *(str(v) for v in item.get("music", {}).values()),
                 prompts,
                 tags,
                 paths,
@@ -239,6 +249,12 @@ class Catalog:
                         "GROUP BY project,collection ORDER BY project,collection"
                     )
                 ],
+                models=[
+                    r[0]
+                    for r in db.execute(
+                        "SELECT DISTINCT model FROM assets WHERE model!='' ORDER BY model"
+                    )
+                ],
                 clips=[r[0] for r in db.execute("SELECT DISTINCT clip FROM cues ORDER BY clip")],
             )
 
@@ -251,6 +267,7 @@ class Catalog:
         collection="",
         kind="",
         usage="",
+        model="",
         favorite=False,
         limit=50,
         offset=0,
@@ -270,22 +287,25 @@ class Catalog:
             ("d.collection", collection or None),
             ("a.kind", kind or None),
             ("a.type", usage or None),
+            ("a.model", model or None),
         ):
             if value is not None:
                 conditions.append(column + "=?")
-                params.append(text(value, 80, False))
+                params.append(text(value, 512 if column == "a.model" else 80, False))
         if favorite:
             conditions.append("a.favorite=1")
         terms = term.split() if field == "all" else ([term] if term else [])
         if len(terms) > 30:
             raise ValueError("请减少关键词数量，或按提示词原文检索")
         for term in dict.fromkeys(terms):
-            if field in ("seed", "id", "batch", "sha256", "prompt_id"):
+            if field in ("seed", "id", "batch", "sha256", "prompt_id", "revision", "weights_sha256"):
                 conditions.append(f"a.{FIELDS[field]}=?")
                 params.append(term)
-            elif field == "all" and re.fullmatch(r"[a-f0-9]{20}|[a-f0-9]{64}", term):
-                conditions.append("(a.id=? OR a.batch=? OR a.sha256=? OR instr(d.body,?)>0)")
-                params.extend([term] * 4)
+            elif field == "all" and re.fullmatch(r"[a-f0-9]{20}|[a-f0-9]{40}|[a-f0-9]{64}", term):
+                conditions.append(
+                    "(a.id=? OR a.batch=? OR a.sha256=? OR a.revision=? OR a.weights_sha256=? OR instr(d.body,?)>0)"
+                )
+                params.extend([term] * 6)
             elif field == "all" and re.fullmatch(r"0|[1-9][0-9]{0,9}", term):
                 conditions.append("(a.seed=? OR instr(d.body,?)>0)")
                 params.extend([term, term])

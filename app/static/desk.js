@@ -40,6 +40,7 @@ async function working(id, action) {
 function deskLinks(project, id) {
   $('deskProject').textContent = project == null ? '全部项目' : proj(project);
   $('navLibrary').href = $('backLibrary').href = libraryURL(id, project);
+  $('navMusic').href = address('music', { project, item: deskPage === 'music' ? id : undefined });
   $('navReview').href = address('review', { project });
   $('navMix').href = address('mix', { project, item: id });
   $('navDelivery').href = address('delivery', { project, item: id });
@@ -132,7 +133,8 @@ async function assetPicker(project, chooseAsset, title = '选择原声') {
   state = await api('summary');
   const project = qp.has('project') ? qp.get('project') : undefined;
   deskLinks(project, qp.get('item'));
-  const screens = { mix: mixDesk, review: reviewDesk, delivery: deliveryDesk };
-  document.title = { mix: '合成台', review: '视频复听', delivery: '批量交付' }[deskPage] + ' · SoundBench';
+  const screens = { mix: mixDesk, music: musicDesk, review: reviewDesk, delivery: deliveryDesk };
+  document.title =
+    { mix: '合成台', music: '配乐台', review: '视频复听', delivery: '批量交付' }[deskPage] + ' · SoundBench';
   await screens[deskPage](project, qp.get('item'));
 })().catch((e) => deskEmpty('无法打开工作区', e.message));

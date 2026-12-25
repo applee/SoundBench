@@ -3,6 +3,8 @@ const $ = (id) => document.getElementById(id),
   panel = $('modal'),
   body = $('body');
 const shapes = {
+  music:
+    'M9 18V5l12-3v13M9 9l12-3M9 18a3.5 3 0 1 1-7 0 3.5 3 0 1 1 7 0M21 15a3.5 3 0 1 1-7 0 3.5 3 0 1 1 7 0',
   video: 'M3 5h12v14H3zM15 10l6-4v12l-6-4z',
   sliders: 'M3 6h5m4 0h9M8 4h4v4H8zM3 13h11m4 0h3M14 11h4v4h-4zM3 20h3m4 0h11M6 18h4v4H6z',
   music:
@@ -81,6 +83,7 @@ const common = '通用素材',
   proj = (p) => p || common;
 const kinds = {
   source: '生成原声',
+  music: '背景音乐',
   game: '游戏成品',
   take: '加工候选',
   baseline: '基准录音',

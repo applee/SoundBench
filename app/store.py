@@ -13,6 +13,7 @@ from time import time_ns
 
 from . import dsp
 from .catalog import Catalog, prompt_id
+from .music import Music
 from .production import Production
 from .projects import Projects
 from .records import (
@@ -75,6 +76,7 @@ class Studio:
         self.index = Catalog(self.root)
         self.index.sync(self._records())
         self.production = Production(self)
+        self.music = Music(self)
         self.reviews = Reviews(self)
 
     @property
@@ -119,7 +121,7 @@ class Studio:
                     for field in ("item_id", "name", "created", "project", "settings"):
                         if field not in rec:
                             raise ValueError(f"缺少 {field}")
-                    numeric(rec["settings"]["duration"], 0, 120, "时长")
+                    numeric(rec["settings"]["duration"], 0, dsp.MAX_SECONDS, "时长")
                     rec.update(path=str(wav), metadata=str(meta))
                     self.history[rec["id"]] = rec
                 except (KeyError, TypeError, ValueError, OSError, AttributeError) as exc:
@@ -300,6 +302,12 @@ class Studio:
             "favorite",
             "requested_duration",
             "engine",
+            "weights_sha256",
+            "model_files",
+            "task",
+            "base_caption",
+            "music",
+            "retry_of",
         }
         if set(props) - allowed:
             raise ValueError("导入字段无效")

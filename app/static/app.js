@@ -11,6 +11,25 @@ const line = (id, i, s) =>
 
 function filterOptions() {
   const values = state.facets.collections;
+  const selectedModel = $('modelFilter').value;
+  const names = state.facets.models || [];
+  $('modelFilter').innerHTML =
+    option('', '全部模型') +
+    names
+      .map((n) =>
+        option(
+          n,
+          n
+            .split('/')
+            .at(-1)
+            .replace('stable-audio-3-', '')
+            .replace('small-music', 'Small Music')
+            .replace('small-sfx', 'Small SFX')
+            .replace(/^medium$/, 'Medium')
+        )
+      )
+      .join('');
+  if (names.includes(selectedModel)) $('modelFilter').value = selectedModel;
   const groups = [...new Set(values.filter((r) => scope === all || scope === r.project).map((r) => r.name))];
   const prev = $('collection').value;
   $('collection').innerHTML = option('', '全部分组') + groups.map((g) => option(g, g)).join('');
@@ -49,12 +68,13 @@ function goDesk(page) {
   }
   location.href = '/' + page + '?' + query;
 }
+click('openMusic', () => goDesk('music'));
 click('openMix', () => goDesk('mix'));
 click('openPack', () => goDesk('delivery'));
 click('reviewMode', () => goDesk('review'));
 function clearFilters() {
   clearTimeout(debounce);
-  for (const k of ['search', 'collection', 'usage', 'clipId', 'at']) $(k).value = '';
+  for (const k of ['search', 'collection', 'usage', 'modelFilter', 'clipId', 'at']) $(k).value = '';
   $('window').value = '0.1';
   $('field').value = 'all';
   favorites = false;
@@ -73,11 +93,12 @@ async function setScope(project) {
   localStorage.setItem(storageKey('scope'), scope);
   $('scope').textContent = scope === all ? '全部项目' : proj(scope);
   $('dest').value = scope === all ? '' : scope;
+  const modelsReady = loadModels();
   ab = null;
   follows = false;
   filterOptions();
   $('generateCollection').value = '';
-  return clearPage();
+  return Promise.all([clearPage(), modelsReady]);
 }
 
 function addProject() {
@@ -163,11 +184,15 @@ click('more', () => {
   modal(
     it.title,
     line('rename', 'edit', '编辑名称与归属项目') +
+      line('asMusic', 'music', '在配乐台调整循环') +
+      (it.type === 'music' ? line('asMix', 'sliders', '在合成台使用片段') : '') +
       line('copyId', 'copy', '复制素材 ID') +
       line('copyUrl', 'copy', '复制本机详情链接') +
       line('finder', 'folder', '在访达中显示原声') +
       line('saveCopy', 'export', '导出到其他项目')
   );
+  click('asMusic', () => goDesk('music'));
+  if ($('asMix')) click('asMix', () => goDesk('mix'));
   click('rename', () => edit(it));
   click('finder', () => api('reveal', { item: it.id }));
   click('saveCopy', exportModal);
@@ -230,6 +255,7 @@ function query() {
     q: $('search').value.trim(),
     collection: $('collection').value,
     usage: $('usage').value,
+    model: $('modelFilter').value,
   };
   if (scope !== all) values.project = scope;
   if (favorites) values.favorite = 1;
@@ -294,6 +320,7 @@ function renderRows() {
     $('search').value ||
     $('collection').value ||
     $('usage').value ||
+    $('modelFilter').value ||
     favorites ||
     $('clipId').value
   );
@@ -383,7 +410,7 @@ function filterChanged() {
 }
 $('search').oninput = filterChanged;
 $('at').oninput = filterChanged;
-for (const id of ['collection', 'usage', 'field', 'clipId', 'window']) {
+for (const id of ['collection', 'usage', 'modelFilter', 'field', 'clipId', 'window']) {
   $(id).onchange = () => {
     if (id === 'clipId') $('at').value = '';
     filterChanged();
@@ -427,8 +454,10 @@ click('createMode', () => setMode('create'));
 
 click('import', () => $('files').click());
 async function importFiles(files) {
-  const project = scope === all ? '' : scope;
-  const collection = $('collection').value;
+  const project = mode === 'create' ? $('dest').value : scope === all ? '' : scope;
+  const collection = mode === 'create' ? $('generateCollection').value : $('collection').value;
+  const usage =
+    mode === 'create' ? (isMusic() ? 'music' : 'import') : $('usage').value === 'music' ? 'music' : 'import';
   const errors = [];
   let count = 0,
     last;
@@ -437,7 +466,7 @@ async function importFiles(files) {
       if (!/\.wav$/i.test(f.name)) throw Error('只支持 WAV 文件');
       if (f.size > 128 * 1024 * 1024) throw Error('单个 WAV 不能超过 128 MiB');
       const title = f.name.slice(0, -4).slice(0, 80) || '本地音效';
-      last = await api('import?' + new URLSearchParams({ title, project, collection }), f);
+      last = await api('import?' + new URLSearchParams({ title, project, collection, usage }), f);
       count++;
     } catch (e) {
       errors.push(f.name + ' · ' + e.message);
@@ -480,7 +509,7 @@ click('help', () => {
       '<div class="text">/　搜索素材\n空格　播放或暂停\nA / B　切换对比声音\n⌘ / Ctrl + 回车　提交当前生成任务</div>' +
       '<p>拖动波形两端裁剪，点波形定位。橙色的保存按钮表示本浏览器有草稿。保存剪辑后，当前项目会记住参数，其他项目保留自己的选区。</p>' +
       '<p>事件反查按片段编号和秒数定位触发项。环境声会贯穿整段。记录里出现某文件不代表已经验收或获得使用授权。</p>' +
-      '<p>导入支持 120 秒内的 WAV。关闭网页后本地服务继续运行，卸载磁盘前请停止服务。</p>' +
+      '<p>导入支持 380 秒内的 WAV。关闭网页后本地服务继续运行，卸载磁盘前请停止服务。</p>' +
       '<div class="text mono">./soundbench search "金属" --field prompt\n./soundbench status</div>' +
       (state.model.available ? '<p>Powered by Stability AI · 请单独核对模型和输出授权。</p>' : '')
   );
@@ -508,13 +537,25 @@ document.addEventListener('keydown', (e) => {
     switchAB(e.key.toLowerCase() === 'a' ? 0 : 1).catch(report);
 });
 
+// Focus and timer polls must not supersede the first page load or a user action.
+let pendingRefresh = 0;
 async function refresh(force = false) {
+  if (!force && pendingRefresh) return;
+  pendingRefresh++;
+  try {
+    await refreshView(force);
+  } finally {
+    pendingRefresh--;
+  }
+}
+async function refreshView(force) {
   const token = ++refreshing;
-  const next = await api('summary' + (force || !state.version ? '' : '?since=' + state.version));
+  const next = await api('summary' + (force || initial || !state.version ? '' : '?since=' + state.version));
   if (token !== refreshing) return;
   document.body.classList.remove('offline');
   if (!next.app) {
-    if (state.model) $('model').textContent = state.model.available ? '本地模型' : '素材模式';
+    if (retryInventory) await loadModels();
+    else if (inventory && $('model').textContent === '连接中断') drawModel();
     return;
   }
   const first = initial;
@@ -523,23 +564,20 @@ async function refresh(force = false) {
   if (first) {
     const remembered = localStorage.getItem(storageKey('scope'));
     scope = params.get('project') ?? (params.has('item') || params.has('q') ? all : (remembered ?? all));
-    initial = false;
   }
   if (scope !== all && scope && !state.projects.includes(scope)) scope = all;
   $('scope').textContent = scope === all ? '全部项目' : proj(scope);
   $('dest').innerHTML = selectOptions(first ? (scope === all ? '' : scope) : dest);
   filterOptions();
-  $('engine').classList.toggle('muted', !next.model.available);
-  $('engine').title = next.model.available
-    ? next.model.name + ' · Powered by Stability AI'
-    : next.model.reason;
-  $('model').textContent = next.model.available ? '本地模型' : '素材模式';
-  $('modelReason').textContent = next.model.available
-    ? next.model.name
-    : next.model.reason + '，仍可导入、检索和编辑 WAV。';
-  $('credit').hidden = !next.model.available;
-  $('create').disabled = !next.model.available;
+  await loadModels();
+  if (token !== refreshing) return;
   if (first) {
+    initial = false;
+    if (['sfx', 'music'].includes(params.get('create'))) {
+      setMode('create');
+      changeTask(params.get('create'));
+    }
+    if (params.get('usage') === 'music') $('usage').value = 'music';
     const deep = params.get('item');
     $('search').value = params.get('q') || '';
     if (deep && !$('search').value) {

@@ -17,7 +17,7 @@
     <header>
       <div class="wrap head">
         <div class="brand">
-          <img src="/icon.svg" width="34" height="34" alt="" />SoundBench <small>v0.2</small>
+          <img src="/icon.svg" width="34" height="34" alt="" />SoundBench <small>v0.3</small>
         </div>
         <span class="divider"></span>
         <button id="projects" class="projectBtn" title="切换或新建项目">
@@ -27,7 +27,7 @@
           <button id="libraryMode" class="active"><i data-i="library"></i>素材库</button>
           <button id="cueMode"><i data-i="timeline"></i>事件反查</button>
           <button id="reviewMode"><i data-i="video"></i>视频复听</button>
-          <button id="createMode"><i data-i="magic"></i>生成音效</button>
+          <button id="createMode"><i data-i="magic"></i>生成音频</button>
         </nav>
         <div class="tools">
           <span class="engine" id="engine"><b class="dot"></b><span id="model">正在连接</span></span>
@@ -83,16 +83,22 @@
               <option value="prompt_id">同提示词</option>
               <option value="id">素材 ID</option>
               <option value="batch">批次 ID</option>
-              <option value="sha256">SHA-256</option>
+              <option value="sha256">WAV 摘要</option>
+              <option value="revision">权重修订</option>
+              <option value="weights_sha256">权重摘要</option>
             </select>
           </div>
           <div class="filterLine">
             <select id="collection" aria-label="项目内分组">
               <option value="">全部分组</option>
             </select>
+            <select id="modelFilter" aria-label="按模型筛选">
+              <option value="">全部模型</option>
+            </select>
             <select id="usage" aria-label="素材类型">
               <option value="">全部类型</option>
               <option value="source">生成原声</option>
+              <option value="music">背景音乐</option>
               <option value="game">游戏成品</option>
               <option value="take">加工候选</option>
               <option value="baseline">基准录音</option>
@@ -123,9 +129,31 @@
       <aside id="composer" hidden>
         <section class="panel generator">
           <div class="heading">
-            <h2><i data-i="magic"></i>生成音效</h2>
-            <span class="tag">本地 MLX</span>
+            <div class="segments" id="taskChoice" aria-label="生成类型">
+              <button id="taskSfx" class="chosen"><i data-i="wave"></i>音效</button>
+              <button id="taskMusic"><i data-i="music"></i>背景音乐</button>
+            </div>
+            <button id="modelsInfo" class="small plain" title="查看模型、来源与本地文件状态">
+              本地模型<i data-i="right"></i>
+            </button>
           </div>
+          <div class="field genPair">
+            <div>
+              <div class="labelLine">
+                <label for="dest">保存到项目</label
+                ><button class="plain small" id="newProject"><i data-i="plus"></i>新建</button>
+              </div>
+              <select id="dest" aria-label="保存到项目"></select>
+            </div>
+            <div>
+              <div class="labelLine">
+                <label for="chooseModel">生成模型</label
+                ><button id="pinModel" class="small plain">设为默认</button>
+              </div>
+              <select id="chooseModel" aria-label="选择模型"></select>
+            </div>
+          </div>
+          <div id="modelReason" class="hint" role="status"></div>
           <div class="field">
             <div class="labelLine">
               <label for="prompt">声音描述</label
@@ -152,9 +180,33 @@
             </div>
           </div>
           <div id="presets"></div>
+          <div class="field" id="composition" hidden>
+            <div class="genTrio">
+              <label
+                >音乐结构<select id="structure">
+                  <option value="loop">循环配乐</option>
+                  <option value="theme">器乐主题曲</option>
+                  <option value="ambient">环境氛围</option>
+                </select></label
+              >
+              <label
+                >拍号<select id="meter">
+                  <option>4/4</option>
+                  <option>3/4</option>
+                  <option>2/4</option>
+                  <option>6/8</option>
+                  <option value="free">自由</option>
+                </select></label
+              >
+              <label
+                >目标 BPM<input type="number" min="30" max="240" step="any" placeholder="自动" id="tempo"
+              /></label>
+            </div>
+            <small class="hint" id="musicHint">结构与节奏写入提示词，生成后可在配乐台校准循环点。</small>
+          </div>
           <div class="field">
             <div class="labelLine">
-              <label for="duration">音效时长</label>
+              <label for="duration">时长</label>
               <div class="num">
                 <input
                   id="duration"
@@ -168,53 +220,49 @@
               </div>
             </div>
             <input aria-label="调整时长" id="length" type="range" min="0.3" max="60" step=".1" value="3" />
-            <div class="labelLine hint"><span>0.3 s</span><span>60 s</span></div>
+            <div class="labelLine hint">
+              <span id="durationMin">0.3 s</span><span id="durationMax">60 s</span>
+            </div>
           </div>
           <div class="field">
             <div class="labelLine"><label>生成数量</label><span class="hint">不同随机种子</span></div>
             <div class="segments" id="counts"></div>
           </div>
-          <div class="field">
-            <div class="labelLine">
-              <label for="seed">随机种子</label
-              ><button id="random" class="plain small" title="换一个随机种子">
-                <i data-i="dice"></i>换一组
-              </button>
+          <div class="field genPair">
+            <label>名称<input id="genTitle" maxlength="70" type="text" placeholder="默认从描述提取" /></label>
+            <label
+              >项目内分组<input
+                id="generateCollection"
+                maxlength="80"
+                type="text"
+                list="groupNames"
+                placeholder="选择或新建"
+            /></label>
+          </div>
+          <div class="field genPair genParams">
+            <div>
+              <div class="labelLine">
+                <label for="seed">随机种子</label
+                ><button id="random" class="plain small" title="换一个随机种子">
+                  <i data-i="dice"></i>换一组
+                </button>
+              </div>
+              <input
+                id="seed"
+                type="text"
+                inputmode="numeric"
+                placeholder="自动随机"
+                maxlength="10"
+                autocomplete="off"
+              />
             </div>
-            <input
-              id="seed"
-              type="text"
-              inputmode="numeric"
-              placeholder="自动随机"
-              maxlength="10"
-              autocomplete="off"
-            />
+            <label>生成步数<input type="number" id="steps" value="8" min="1" max="32" step="1" /></label>
           </div>
-          <div class="field labelLine">
-            <label for="steps">生成步数</label>
-            <div class="num"><input type="number" id="steps" value="8" min="1" max="32" step="1" /></div>
+          <div class="generateBar">
+            <button class="primary generate" id="create" disabled>
+              <i data-i="magic"></i><span>生成音频</span><kbd>⌘ ↵</kbd>
+            </button>
           </div>
-          <div class="field options">
-            <div class="labelLine">
-              <label for="dest">保存到项目</label
-              ><button class="plain small" id="newProject"><i data-i="plus"></i>新建</button>
-            </div>
-            <select id="dest" aria-label="保存到项目"></select>
-          </div>
-          <div class="field">
-            <div class="labelLine"><label for="generateCollection">项目内分组</label></div>
-            <input
-              id="generateCollection"
-              type="text"
-              list="groupNames"
-              placeholder="可选，输入或选择分组"
-              maxlength="80"
-            />
-          </div>
-          <p id="modelReason" class="hint"></p>
-          <button class="primary generate" id="create">
-            <i data-i="wave"></i><span>生成音效</span><kbd>⌘ ↵</kbd>
-          </button>
           <div id="job" hidden></div>
           <div class="credit" id="credit">Powered by Stability AI</div>
           <div id="recent"></div>
@@ -228,6 +276,9 @@
             <div class="spacer"></div>
             <button class="plain small studioAction" id="openMix">
               <i data-i="sliders"></i><span>合成台</span>
+            </button>
+            <button class="plain small studioAction" id="openMusic" hidden>
+              <i data-i="music"></i><span>配乐台</span>
             </button>
             <button class="plain small studioAction" id="openPack">
               <i data-i="pack"></i><span>批量交付</span>

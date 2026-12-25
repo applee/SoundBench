@@ -127,8 +127,17 @@ class AudioEdits(unittest.TestCase):
         with self.assertRaises(ValueError):
             import_wav(self.src, self.src)
 
+    def test_music_duration_boundary_is_inclusive_to_the_frame(self):
+        wavfile.write(self.src, 8000, np.zeros(380 * 8000, np.int16))
+        self.assertEqual(analyze(self.src)["duration"], 380)
+        self.assertEqual(render(self.src, self.dest, {"start": 379, "end": 380})["duration"], 1)
+
     def test_reject_corrupt_and_overlong_input(self):
-        for data in (np.zeros((3, 3), np.int16), np.zeros(960001, np.int16), np.array([np.nan])):
+        for data in (
+            np.zeros((3, 3), np.int16),
+            np.zeros(380 * 8000 + 1, np.int16),
+            np.array([np.nan]),
+        ):
             wavfile.write(self.src, 8000, data)
             with self.assertRaises(ValueError):
                 import_wav(self.src, self.dest)

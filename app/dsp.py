@@ -12,8 +12,8 @@ from pathlib import Path
 import numpy as np
 
 MAX_BYTES = 128 * 1024**2
-MAX_SECONDS = 120
-MAX_SAMPLES = 24_000_000
+MAX_SECONDS = 380
+MAX_SAMPLES = 38_000_000
 BINS = 240
 
 
@@ -54,7 +54,7 @@ def _header(f):
                 raise ValueError("WAV 采样帧长度不正确")
             frames = length // align
             if frames > MAX_SECONDS * rate:
-                raise ValueError("音频不能超过 120 秒")
+                raise ValueError(f"音频不能超过 {MAX_SECONDS} 秒")
             if frames * channels > MAX_SAMPLES:
                 raise ValueError("采样点过多，请先降低采样率或缩短音频")
             return kind, bits, rate, channels, frames

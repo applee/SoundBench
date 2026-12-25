@@ -9,7 +9,7 @@ import threading
 import traceback
 from importlib.metadata import version
 
-from .config import model_info
+from . import models
 from .records import BASE, category, key, label, now, numeric, text
 
 
@@ -19,41 +19,150 @@ def translate_prompt(raw):
     return translate(text(raw))
 
 
+def music_caption(base, settings):
+    style = {
+        "loop": "Loopable game underscore, steady pulse, no final cadence",
+        "theme": "Game theme, memorable motif, development and a resolved ending",
+        "ambient": "Evolving atmospheric game underscore, soft dynamics",
+    }[settings["structure"]]
+    parts = [base.strip().rstrip("."), style, "instrumental only, no vocals"]
+    if settings["meter"] != "free":
+        parts.append(settings["meter"] + " time")
+    if "bpm" in settings:
+        parts.append(f"{settings['bpm']:g} BPM")
+    return text(". ".join(parts) + ".", 2000)
+
+
 class Runner:
     def __init__(self, studio):
         self.db = studio
         self.q = queue.Queue()
+        self._file_checks = {}
         self.current = None
         self.process = None
         self.closing = False
         threading.Thread(target=self.loop, daemon=True, name="jobs").start()
 
     def submit(self, d):
-        model = model_info()
-        if not model["available"]:
-            raise ValueError(model["reason"])
+        if set(d) - {
+            "task",
+            "model",
+            "prompt",
+            "caption",
+            "title",
+            "project",
+            "duration",
+            "steps",
+            "count",
+            "seed",
+            "collection",
+            "bpm",
+            "meter",
+            "structure",
+        }:
+            raise ValueError("生成参数无效")
+        project = category(d.get("project", ""))
+        task_type = d.get("task", "sfx")
+        model = models.for_task(self.db, project, task_type, d.get("model"))
         prompt = text(d.get("prompt"))
-        caption = text(d.get("caption"), 1600) if d.get("caption") else translate_prompt(prompt)
-        title = text(d["title"], 70) if d.get("title") else label(prompt)
+        music = {}
+        is_music = task_type == "music"
+        duration = numeric(
+            d.get("duration", 30 if is_music else 3),
+            4 if is_music else 0.3,
+            model["limits"][task_type],
+            "秒数",
+        )
+        if is_music:
+            structure = d.get("structure", "loop")
+            meter = d.get("meter", "4/4")
+            if structure not in ("loop", "theme", "ambient") or meter not in (
+                "2/4",
+                "3/4",
+                "4/4",
+                "6/8",
+                "free",
+            ):
+                raise ValueError("音乐结构或拍号无效")
+            music.update(meter=meter, structure=structure)
+            if "bpm" in d:
+                music["bpm"] = numeric(d["bpm"], 30, 240, "BPM")
+        elif {"meter", "bpm", "structure"} & set(d):
+            raise ValueError("只有背景音乐支持节奏和结构")
+        base = text(d["caption"], 1600) if d.get("caption") else text(translate_prompt(prompt), 1600)
+        caption = music_caption(base, music) if is_music else base
         task = dict(
             id=key(),
             created=now(),
             prompt=prompt,
+            base_caption=base,
             caption=caption,
-            title=title,
-            duration=numeric(d.get("duration", 3), 0.3, 60, "秒数"),
+            title=text(d["title"], 70) if d.get("title") else label(prompt),
+            duration=duration,
             count=numeric(d.get("count", 1), 1, 8, "数量", True),
             seed=numeric(d.get("seed", secrets.randbits(32)), 0, 4294967295, "种子", True),
             steps=numeric(d.get("steps", 8), 1, 32, "步数", True),
-            project=category(d.get("project", "")),
+            project=project,
             status="queued",
             done=0,
             ids=[],
             error="",
+            task=task_type,
+            music=music,
             model=model["id"],
             revision=model["revision"],
+            model_snapshot=model["snapshot"],
             collection=text(d.get("collection", ""), 80, False),
         )
+        return self._enqueue(task)
+
+    def retry(self, job_id):
+        old = self.lookup(job_id)
+        if (
+            old.get("archived")
+            or old["status"] not in ("error", "cancelled")
+            or old["done"] >= old["count"]
+        ):
+            raise ValueError("只可重试仍有缺项的中断或取消任务")
+        mode = old.get("task", "sfx")
+        model = models.for_task(self.db, old["project"], mode, old["model"])
+        if (
+            old.get("revision") != model["revision"]
+            or old.get("model_snapshot", model["snapshot"]) != model["snapshot"]
+        ):
+            raise ValueError("原模型已变化，请核对参数后重新生成")
+        task = {
+            k: old[k]
+            for k in (
+                "project",
+                "model",
+                "revision",
+                "prompt",
+                "caption",
+                "title",
+                "steps",
+                "duration",
+                "collection",
+            )
+        }
+        task.update(
+            id=key(),
+            created=now(),
+            status="queued",
+            done=0,
+            ids=[],
+            error="",
+            task=mode,
+            music=old.get("music", {}),
+            base_caption=old.get("base_caption", old["caption"]),
+            count=old["count"] - old["done"],
+            seed=(old["seed"] + old["done"]) % (2**32),
+            model_snapshot=model["snapshot"],
+            retry_of=job_id,
+        )
+        return self._enqueue(task)
+
+    def _enqueue(self, task):
         with self.db.lock:
             if self.closing:
                 raise ValueError("正在关闭工作台")
@@ -120,13 +229,20 @@ class Runner:
                 stdout=subprocess.PIPE,
                 text=True,
             )
-            p.stdin.write(json.dumps(j))
+            p.stdin.write(json.dumps(dict(j, checked_files=self._file_checks.get(j["model"]))))
             p.stdin.close()
         for line in p.stdout:
+            if line.startswith("JOB_ERROR "):
+                raise RuntimeError(json.loads(line[10:]))
             if not line.startswith("RESULT "):
                 print(line, end="", flush=True)
                 continue
             info = json.loads(line[7:])
+            if info["model"] != j["model"] or info["revision"] != j["revision"]:
+                raise RuntimeError("推理结果与任务模型不一致")
+            self._file_checks[j["model"]] = dict(
+                snapshot=j["model_snapshot"], hashes=info["model_files"]
+            )
             i = info["index"]
             if i != j["done"] or not 0 <= i < j["count"]:
                 raise RuntimeError("生成批次顺序异常")
@@ -142,6 +258,14 @@ class Runner:
                         caption=j["caption"],
                         project=j["project"],
                         kind="generated",
+                        type="music" if j["task"] == "music" else "source",
+                        task=j["task"],
+                        music=j["music"],
+                        base_caption=j["base_caption"],
+                        engine="mlx-audio",
+                        weights_sha256=info["weights_sha256"],
+                        model_files=info["model_files"],
+                        retry_of=j.get("retry_of", ""),
                         seed=(j["seed"] + i) % (2**32),
                         steps=j["steps"],
                         model=info["model"],

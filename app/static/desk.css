@@ -1125,3 +1125,389 @@
     font-size: 12px;
   }
 }
+
+/* Loop boundaries, reference bars and the actual exported lengths. */
+.scoreGrid {
+  grid-template-columns: minmax(0, 1fr) clamp(330px, 27vw, 418px);
+}
+.scoreTools,
+.scoreBelow,
+.overlayRow,
+.scoreSummary,
+.fileLinks {
+  flex-wrap: wrap;
+}
+.scoreTools .seg svg,
+.scoreBelow svg {
+  width: 15px;
+  height: 15px;
+}
+.scoreTools .seg button {
+  padding: 0 13px;
+}
+.sectionRail {
+  height: 25px;
+  display: flex;
+  gap: 0;
+  margin-top: 20px;
+  color: #111416;
+  font-size: 12px;
+  font-weight: 620;
+  border-radius: 8px 8px 0 0;
+  overflow: hidden;
+}
+.sectionRail span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.intro {
+  --ink: #edb274;
+}
+.loop {
+  --ink: #72d7bd;
+}
+.outro {
+  --ink: #b4a7e5;
+}
+.sectionRail span {
+  background: var(--ink);
+}
+#scoreWave {
+  position: relative;
+  height: clamp(148px, 19vh, 235px);
+  background: #101316;
+}
+#scoreCanvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+}
+.desk .loopGrip {
+  position: absolute;
+  display: block;
+  top: 0;
+  bottom: 0;
+  z-index: 2;
+  transform: translateX(-50%);
+  width: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  cursor: ew-resize;
+  background: transparent;
+  touch-action: none;
+}
+.loopGrip::before {
+  content: '';
+  width: 2px;
+  background: #89efda;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 10px;
+}
+.loopGrip i {
+  position: absolute;
+  top: 44%;
+  left: 5px;
+  width: 12px;
+  height: 29px;
+  border-radius: 4px;
+  background: #92f2dd;
+  box-shadow: 0 1px 3px #132522;
+}
+.loopGrip i::after {
+  content: '';
+  position: absolute;
+  inset: 7px 4px;
+  border-inline: 1px solid #274d48;
+}
+.desk .loopGrip:hover i {
+  background: #f4fffb;
+}
+#scoreHead {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 1px;
+  background: #fff;
+  pointer-events: none;
+  box-shadow: 0 0 4px #0009;
+}
+#scoreHead::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -4px;
+  width: 9px;
+  height: 7px;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  background: #fff;
+}
+.scoreBelow {
+  padding: 12px 0 15px;
+  border-bottom: 1px solid var(--edge);
+}
+.scoreBelow .plain {
+  padding-inline: 6px;
+}
+#previewSeam.selected {
+  color: var(--mint);
+  background: #1d3935;
+  border-color: #377565;
+}
+.scoreFields {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin-block: 16px 10px;
+  align-items: end;
+}
+.scoreFields input,
+.scoreFields select,
+#scoreNote {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  font-family: var(--mono);
+  font-size: 13px;
+  height: 37px;
+}
+#scoreNote {
+  font-family: inherit;
+  height: 74px;
+  resize: vertical;
+}
+#beatHere {
+  padding-inline: 6px;
+}
+#blendInfo.warning,
+#cueMessage {
+  color: var(--hot);
+}
+#blendInfo {
+  flex: 1 1 240px;
+}
+#cueMessage:empty {
+  display: none;
+}
+#barCount {
+  color: var(--mint);
+}
+.overlayRow {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--edge);
+}
+#overlayInfo {
+  margin-top: 10px;
+  overflow-wrap: anywhere;
+}
+#cueParts {
+  margin-block: 15px 18px;
+  display: grid;
+  gap: 6px;
+}
+.desk .partRow {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 15px 14px;
+  color: var(--ink);
+  background: #14161a;
+  border-radius: 8px;
+  border: 1px solid #303239;
+}
+.desk .partRow:not(:disabled):hover,
+.desk .partRow.listening {
+  border-color: var(--ink);
+}
+.partRow span {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.partRow svg {
+  width: 15px;
+  height: 15px;
+  fill: currentColor;
+}
+.partRow strong {
+  font: 14px var(--mono);
+  color: var(--fg);
+}
+.cueButtons {
+  margin: 14px 0;
+  gap: 8px;
+}
+.cueButtons button {
+  flex: 1;
+  padding-inline: 6px;
+}
+.cueButtons svg {
+  width: 16px;
+  height: 16px;
+}
+.songVersion {
+  padding-block: 12px;
+  border-bottom: 1px solid var(--edge);
+}
+.songVersion b {
+  font-size: 13px;
+}
+.songVersion:last-child {
+  padding-bottom: 0;
+  border: 0;
+}
+.desk .songVersion a {
+  font-size: 13px;
+  gap: 2px;
+  color: var(--mint);
+}
+.fileLinks svg {
+  width: 14px;
+  height: 14px;
+}
+#musicExports {
+  max-height: 340px;
+  overflow: auto;
+  margin-top: 6px;
+}
+.fileLinks button {
+  margin-left: auto;
+}
+.scoreTools button[aria-busy='true'] {
+  opacity: 0.5;
+}
+@media (max-width: 1450px) {
+  .deskNav {
+    position: static;
+    transform: none;
+    margin-left: auto;
+    gap: 2px;
+  }
+  .desk .bar .spacer {
+    display: none;
+  }
+  .deskNav a {
+    padding-inline: 9px;
+  }
+}
+@media (max-width: 1130px) {
+  .desk .bar .linkBack {
+    display: none;
+  }
+  .scoreFields {
+    gap: 9px;
+  }
+  .tempoFields {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(126px, 1.2fr);
+  }
+}
+@media (max-width: 920px) {
+  .scoreGrid {
+    grid-template-columns: 1fr;
+  }
+  .deskNav a {
+    padding-inline: 7px;
+  }
+  .desk .deskNav svg {
+    display: none;
+  }
+}
+@media (max-width: 605px) {
+  .scoreFields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .scoreTools > div .sub,
+  .scoreTools .seg svg {
+    display: none;
+  }
+  .scoreTools .seg button {
+    padding-inline: 9px;
+  }
+  .scoreTools {
+    gap: 4px;
+  }
+  .scoreBelow {
+    gap: 4px;
+  }
+  .scoreBelow .plain {
+    padding-inline: 4px;
+  }
+  .scoreBelow svg,
+  .overlayRow svg {
+    display: none;
+  }
+  .scoreBelow .soft {
+    font-size: 12px;
+    padding-inline: 8px;
+  }
+  .overlayRow {
+    gap: 5px;
+  }
+  .overlayRow .soft {
+    padding-inline: 7px;
+  }
+}
+@media (max-width: 410px) {
+  .desk .deskNav a {
+    font-size: 12px;
+    padding-inline: 3px;
+  }
+  .desk .deskNav {
+    justify-content: space-between;
+    gap: 0;
+  }
+  .scoreTools .seg button {
+    padding-inline: 6px;
+  }
+  .scoreBelow .plain {
+    font-size: 11px;
+  }
+  .scoreBelow .spacer {
+    display: none;
+  }
+  .scoreBelow {
+    justify-content: space-between;
+  }
+  .cueButtons button {
+    min-width: 0;
+  }
+  #beatHere {
+    font-size: 12px;
+  }
+  .desk .scoreTools .timeDisplay {
+    font-size: 13px;
+  }
+  #scoreHome {
+    width: 24px;
+  }
+}
+@media (max-width: 350px) {
+  .desk .deskNav a {
+    font-size: 11px;
+    padding-inline: 1px;
+  }
+  .scoreTools .seg {
+    width: 100%;
+  }
+  .scoreTools .seg button {
+    flex: 1;
+  }
+  .scoreTools > div .sub {
+    display: inline;
+  }
+  .scoreBelow .soft {
+    width: 100%;
+  }
+  .overlayRow h2 {
+    flex: 1 0 100%;
+  }
+  .cueButtons svg {
+    display: none;
+  }
+}

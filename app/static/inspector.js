@@ -20,6 +20,8 @@ function drawDetails() {
     ? [proj(it.view_project), it.collection].filter(Boolean).join('  /  ')
     : '素材详情';
   $('kindBadge').innerHTML = it ? mark(it.type) : '';
+  $('openMusic').hidden = it?.type !== 'music' && !(it?.duration > 120);
+  $('openMix').hidden = !$('openMusic').hidden;
   $('previousAsset').hidden = !returning.length;
   $('total').textContent = clock(it?.duration || 0);
   $('fav').classList.toggle('on', !!it?.favorite);
@@ -71,6 +73,7 @@ function production(it) {
     ${it.steps ? `<span>${esc(it.steps)} 步</span>` : ''}
     ${it.variant ? `<span>变体 ${esc(it.variant)}</span>` : ''}
     ${it.model ? `<span>${esc(it.model)}</span>` : ''}
+    ${it.task === 'music' ? `<span>目标 · ${esc(it.music?.meter || '自由')} ${it.music?.bpm ? esc(it.music.bpm) + ' BPM' : ''}</span>` : ''}
    </div>`;
   } else if (!it.sources.length) {
     content += `<h3>来源</h3><p class="paragraph">${esc(it.type === 'baseline' ? '基准录音，未使用生成提示词。' : '导入的 WAV 暂无原料关联。')}</p>`;
@@ -139,7 +142,7 @@ function filePanel(it) {
   <dl>${rowValue('素材 ID', it.id, true)}${rowValue('原件路径', it.path, true)}${rowValue('SHA-256', it.sha256, true)}
    ${rowValue('创建时间', new Date(it.created).toLocaleString('zh-CN'))}${rowValue('来源', kinds[it.type])}
    ${rowValue('主项目', proj(it.project))}${rowValue('关联项目', it.projects.join('、'))}
-   ${rowValue('模型', it.model, true)}${rowValue('权重修订', it.revision, true)}${rowValue('MLX Audio', it.mlx_audio)}
+   ${rowValue('模型', it.model, true)}${rowValue('权重修订', it.revision, true)}${rowValue('权重 SHA-256', it.weights_sha256, true)}${rowValue('MLX Audio', it.mlx_audio)}
    ${rowValue('推理设备', it.device)}${rowValue('生成耗时', it.elapsed_s ? it.elapsed_s + ' 秒' : '')}
    ${rowValue('批次', it.batch, true)}${rowValue('授权记录', it.rights || '待核实')}</dl>`;
 }
@@ -245,6 +248,15 @@ async function choose(id, project, options = {}) {
   if (token !== choosing) return false;
   selected = id;
   current = item;
+  if (item.duration > 15)
+    api('peaks/' + id + '?bins=4096')
+      .then((row) => {
+        if (current === item) {
+          item.peaks = row.peaks;
+          draw();
+        }
+      })
+      .catch(report);
   localStorage.setItem(storageKey('selected'), id);
   let draft = {};
   try {

@@ -41,6 +41,7 @@ node_modules/
 *.m4a
 *.mp3
 *.mp4
+*.webm
 *.mov
 *.avi
 *.bin

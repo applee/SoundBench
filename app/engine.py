@@ -5,18 +5,20 @@ import sys
 from time import perf_counter
 
 import mlx.core as mx
-from mlx_audio.music import load
 from mlx_audio.music.generate import generate_music
 
-from .config import HOME, MODELS, model_info
+from . import models
+from .config import HOME
 
 
 def run():
     task = json.load(sys.stdin)
-    info = model_info()
-    if not info["available"]:
-        raise RuntimeError(info["reason"])
-    model = load((MODELS / "stable-audio-3-medium").resolve(), strict=True)
+    try:
+        info = models.pin(task, task.pop("checked_files", None))
+    except ValueError as exc:
+        print("JOB_ERROR " + json.dumps(str(exc)), flush=True)
+        return
+    model = models.resolve(info["id"]).load()
     for index in range(task["count"]):
         path = (HOME / "runtime") / (task["id"] + "-" + str(index) + ".wav")
         started = perf_counter()
@@ -39,6 +41,8 @@ def run():
                     "device": str(mx.default_device()),
                     "model": info["id"],
                     "revision": info["revision"],
+                    "weights_sha256": info["weights_sha256"],
+                    "model_files": info["hashes"],
                 }
             ),
             flush=True,

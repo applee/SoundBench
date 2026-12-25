@@ -118,6 +118,16 @@ async function test() {
     await $('#close').click();
     await $('#createMode').click();
     assert.equal(await $('#create').isDisabled(), true);
+    await $('#taskMusic').click();
+    assert.equal(await $('#chooseModel option').count(), 2);
+    assert.equal(await $('#duration').getAttribute('max'), '120');
+    assert.equal(await $('#create').isDisabled(), true);
+    await $('#presets button').first().click();
+    assert.equal(await $('#duration').inputValue(), '96');
+    await $('#taskSfx').click();
+    assert.equal(await $('#duration').inputValue(), '3');
+    await $('#taskMusic').click();
+    assert.equal(await $('#tempo').inputValue(), '80');
     await $('#libraryMode').click();
     await $('#files').setInputFiles(path.join(data, 'tone.wav'));
     await titled('tone');
@@ -170,9 +180,52 @@ async function test() {
     await page.waitForFunction(() => document.querySelector('#opinions')?.textContent.includes('more tail'));
     await page.setViewportSize({ width: 390, height: 844 });
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.goto(url + '?usage=music');
+    await $('#files').setInputFiles(path.join(data, 'tone.wav'));
+    await $('#openMusic').click();
+    await $('#scoreCanvas').waitFor();
+    await $('#loopStart').fill('0.1');
+    await $('#loopEnd').fill('0.4');
+    await $('#crossfade').fill('40');
+    await $('#scoreNote').fill('cut 1');
+    await $('#saveCue').click();
+    await page.waitForFunction(() => document.querySelector('#cueState')?.textContent.includes('已保存'));
+    await page.reload();
+    await $('#scoreCanvas').waitFor();
+    assert.equal(await $('#scoreNote').inputValue(), 'cut 1');
+    await $('#previewSeam').click();
+    await page.waitForFunction(() => document.querySelector('#scorePlay')?.dataset.playing === 'true');
+    await $('#scorePlay').click();
+    await $('#exportCue').click();
+    await page.waitForFunction(() => document.querySelectorAll('#musicExports a[download]').length === 3);
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    // A focus refresh during the first inventory request must not discard the deep link.
+    const musicUrl = url + '?project=' + encodeURIComponent('舞台') + '&create=music';
+    const modelsUrl = /\/api\/models\?/;
+    await page.route(
+      modelsUrl,
+      async (route) => {
+        await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+        await route.continue();
+      },
+      { times: 1 }
+    );
+    await page.goto(musicUrl);
+    await $('#taskMusic[aria-pressed="true"]').waitFor();
+    await resultCount(50);
+    assert.equal(await $('#dest').inputValue(), '舞台');
+    // A transient model error must not block the asset list or leave a stale picker.
+    await page.route(modelsUrl, (route) => route.fulfill({ status: 503, json: { error: 'retry' } }), {
+      times: 1,
+    });
+    await page.goto(musicUrl);
+    await $('#taskMusic[aria-pressed="true"]').waitFor();
+    await resultCount(50);
+    await page.waitForFunction(() => document.getElementById('chooseModel').options.length === 2);
+    assert.equal(await $('#create').isDisabled(), true);
     assert.deepEqual(errors, []);
     console.log(
-      'Browser tests passed. Independent projects, search, lineage, events, A/B, edits, export, WAV import and mobile layout.'
+      'Browser tests passed. Independent projects, search, lineage, events, A/B, mix versions, video notes, packages, music cues, offline picker, WAV import and mobile layout.'
     );
   } catch (e) {
     console.error('Browser fixture for diagnosis', root);
