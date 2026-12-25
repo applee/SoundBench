@@ -1,0 +1,120 @@
+# 工作区、迁移与恢复
+
+一台机器可以有多个独立工作区。建议同一使用者的多个游戏放在同一工作区中，用“项目”隔离剪辑和标注。需要独立权限、不同磁盘或完全隔离的库时，再使用不同工作区。操作系统决定本地文件访问权限。
+
+## 保留旧工作台
+
+先按 [README](../README.md) 配置新版解释器和数据目录。以下假设 `OLD` 指向旧工作台根目录，里面有 `library`。本机服务、模型与素材目录均可独立设置。
+
+```bash
+OLD="/absolute/path/to/old-workbench"
+./soundbench migrate "$OLD"
+```
+
+- 不加 `--apply` 时只读预检。源和目标必须分离，目标需位于代码仓库之外。已用 `init` 初始化的工作区含有文件，迁移请改用新的 `SOUNDBENCH_HOME`。
+- 检查 `errors`、`unknown_fields`、`unlinked`。无法关联原料的录音也需要保留。未知的旧字段仍保存在原始描述档案里。
+- 一次性迁移要求目标为空。迁移期间暂停往旧库增加或修改素材。旧服务可保留，使用不同端口。无需移动、删除或修改旧库，也不会接管旧服务。
+
+```bash
+./soundbench migrate "$OLD" --apply
+./soundbench verify
+./service open
+```
+
+迁移保留原始 ID、WAV 字节、时间和已知生成参数。旧描述文件按原样保存在 `archive/legacy/library`，活动清单使用新版结构。程序先在目标的同级临时目录复制与校验，完成后再将新目录改名为目标。中途失败不会发布半份工作区。
+
+同一来源、相同映射和快照重复执行，会检查已迁入的文件并返回 `unchanged`，保留新版后续的编辑。源库有变化、目标文件缺失或摘要冲突时停止。v0.1 没有两套工作台之间的增量同步。选定主工作区后，在同一套工具里继续生产。
+
+## 可选映射
+
+没有映射文件时使用旧项目名。可以在数据盘准备一份私有 JSON 清单，将多个旧分类合为一个项目，或者补上外部混音的输入与用途。以下 ID 仅示意，请换成旧库 WAV 对应的真实 ID。
+
+```json
+{
+  "schema": 1,
+  "groups": {
+    "山谷试料": {"project": "山谷", "collection": "环境原声"},
+    "山谷场景": {"project": "山谷", "collection": "场景音效"}
+  },
+  "items": {
+    "1234567890abcdef1234": {
+      "type": "game",
+      "parents": ["11111111111111111111", "22222222222222222222"],
+      "refs": ["production/pond.json"],
+      "data": {
+        "role": "船夫",
+        "action": "落水",
+        "tags": ["环境", "近景"],
+        "target": "audio/pond.wav",
+        "events": [{"clip": "take01", "time": 1.95, "frame": 117, "cue": "stone_in_water"}]
+      }
+    }
+  },
+  "context": {
+    "clips": {"take01": {"title": "池边"}}
+  }
+}
+```
+
+`items` 可选填 `sha256`，提供时会核对旧库音频。`data` 的 `beds` 字段使用片段编号数组，表示贯穿整段的声音。重复 ID、缺失原料和循环引用会阻止写入。通过映射导入的项目标注属于主项目，附加项目默认从空白标注开始。
+
+```bash
+./soundbench migrate "$OLD" --manifest "$DATA/mapping.json"
+./soundbench migrate "$OLD" --manifest "$DATA/mapping.json" --apply
+```
+
+可选参数在预检、写入和重跑时应保持一致。
+
+- `--state 文件` 接受旧工作台 `GET /api/state` 返回的完整 JSON 文件。素材 ID 集合必须与旧库相同。历史任务仅供查询，不会重新执行。旧服务已丢弃的任务无法从该快照恢复。
+- `--evidence 目录` 配合 `context.evidence` 使用，后者是从相对路径到文件 SHA-256 的对象。只复制已列在某条 `refs` 中、路径合法、摘要匹配且大小不超过 2 MiB 的 UTF-8 文本。支持 `.json`、`.jsonl`、`.txt`、`.md`、`.py`。工作台只读取文本，无法执行归档脚本。
+- 浏览器本地草稿与网站来源绑定，旧页面内的未保存内容留在原页面。录屏母版、复听站点、模型环境及原始游戏目录应独立保管。迁移命令不会递归复制整个旧工作台。
+
+## 存储布局
+
+```text
+workspace/
+├── workspace.json                       工作区 ID 和格式版本
+├── library/<id>.wav                     共享原声
+├── library/<id>.json                    来源、原料 ID、摘要和项目关联
+├── projects/<project-id>/project.json   项目身份和名称
+├── projects/<project-id>/items/<id>.json
+│                                        项目内分组、标注、用途、事件和剪辑
+├── projects/common/items/               通用素材的标注
+├── exports/<项目名>/                     WAV、参数和来源记录
+├── jobs/                                每批任务的进度与已完成 ID
+├── archive/legacy/                      旧清单、迁移收据、可选快照与配方
+├── index/catalog.sqlite3                可重建的查询索引
+└── runtime/                             本工作区的缓存和日志
+```
+
+## 备份、恢复和回退
+
+检查、备份、恢复目标和重建索引均建议在对应工作区停止服务后操作。已运行的工作区由文件锁保护。备份目的地请使用新的空路径，重要备份应另外保存在独立介质上。
+
+```bash
+./service stop
+./soundbench verify
+./soundbench backup "$DATA/backups/before-change"
+./soundbench reindex
+./service start
+```
+
+备份包含清单、音频、项目、导出、任务与迁移档案，使用 `soundbench-backup.json` 保存文件摘要。`index` 和 `runtime` 可再生成。模型、解释器、外部原始录屏和其他独立存档另行保管。
+
+将备份恢复到另一个目录，可另开端口验证，原库保持不变。
+
+```bash
+(
+  export SOUNDBENCH_HOME="$DATA/restored"
+  export SOUNDBENCH_PORT=8897
+  ./soundbench restore "$DATA/backups/before-change"
+  ./soundbench verify
+  ./service start
+  ./soundbench status
+  ./service stop
+)
+```
+
+恢复先验证文件列表和逐文件摘要，再从清单重建查询索引。`verify` 会核对活动素材、已登记的导出摘要、迁入原件和档案。人为同时删除一对新增的 WAV 与描述文件时，需要用之前的独立备份进行比对。摘要用于检出变化，未提供签名校验，请只使用可信来源的备份。
+
+如需临时回退，停止新版服务并从旧工作台原入口启动即可。新版创建的内容只存在于新版工作区。

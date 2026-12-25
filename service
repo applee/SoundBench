@@ -1,0 +1,33 @@
+#!/bin/bash
+set -eu
+umask 077
+export SB_CALLER="$PWD"
+cd -P "$(dirname "$0")"
+# A single literal directory, never source a shell file from a checkout.
+if [ -z "${SOUNDBENCH_DATA:-}" ] && [ -f .soundbench-data ]; then
+  IFS= read -r SOUNDBENCH_DATA < .soundbench-data || [ -n "${SOUNDBENCH_DATA:-}" ]
+fi
+export SOUNDBENCH_DATA="${SOUNDBENCH_DATA:-$HOME/SoundBenchData}"
+export SOUNDBENCH_HOME="${SOUNDBENCH_HOME:-$SOUNDBENCH_DATA/workspace}"
+export SOUNDBENCH_MODELS="${SOUNDBENCH_MODELS:-$SOUNDBENCH_DATA/models}"
+for location in "$SOUNDBENCH_DATA" "$SOUNDBENCH_HOME" "$SOUNDBENCH_MODELS"; do
+  case "$location" in
+    /*) ;;
+    *) echo '请提供绝对路径。' >&2; exit 1 ;;
+  esac
+done
+if [ -z "${SOUNDBENCH_PYTHON:-}" ]; then
+  if [ -x "$SOUNDBENCH_DATA/.venv/bin/python" ]; then
+    SOUNDBENCH_PYTHON="$SOUNDBENCH_DATA/.venv/bin/python"
+  else
+    SOUNDBENCH_PYTHON=python3
+  fi
+fi
+unset PYTHONPATH PYTHONHOME
+export PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1
+export XDG_CACHE_HOME="$SOUNDBENCH_HOME/runtime/cache" HF_HOME="$SOUNDBENCH_HOME/runtime/cache/hf"
+if [ "${1:-}" = "--cli" ]; then
+  shift
+  exec "$SOUNDBENCH_PYTHON" -B -m app.cli "$@"
+fi
+exec "$SOUNDBENCH_PYTHON" -B -m app.control "$@"

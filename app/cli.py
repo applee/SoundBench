@@ -1,0 +1,372 @@
+"""JSON command line client for the local SoundBench service."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote, urlencode
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+
+from .config import HOME, instance
+from .config import URL as SERVICE_URL
+from .records import ident
+
+ROOT = Path(__file__).resolve().parents[1]
+URL = SERVICE_URL + "api/"
+IDENTITY = None
+
+
+class LocalOnly(HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+# Never forward local prompts to a configured HTTP proxy or a redirected URL.
+http = build_opener(ProxyHandler({}), LocalOnly())
+
+
+def request(path, payload=None, *, timeout=120):
+    if isinstance(payload, bytes):
+        data, mime = payload, "audio/wav"
+    else:
+        data = None if payload is None else json.dumps(payload, allow_nan=False).encode()
+        mime = "application/json"
+    headers = {"X-SoundBench": "1", "Content-Type": mime}
+    if IDENTITY:
+        headers["X-SoundBench-Instance"] = IDENTITY
+    req = Request(URL + path, data=data, headers=headers)
+    try:
+        with http.open(req, timeout=timeout) as res:
+            return json.load(res)
+    except HTTPError as exc:
+        try:
+            message = json.load(exc).get("error")
+        except (ValueError, AttributeError):
+            message = None
+        raise RuntimeError(message or f"服务请求失败（HTTP {exc.code}）") from exc
+
+
+def connect():
+    global IDENTITY
+    expected = instance()
+    try:
+        data = request("ping", timeout=5)
+    except URLError:
+        subprocess.run(
+            [str(ROOT / "service"), "start"], cwd=ROOT, stdout=sys.stderr, check=True, timeout=90
+        )
+        data = request("ping")
+    if (
+        not isinstance(data, dict)
+        or data.get("app") != "SoundBench"
+        or data.get("instance") != expected
+    ):
+        raise RuntimeError("此端口上的服务不属于当前工作区，已停止请求")
+    IDENTITY = expected
+
+
+def read_item(asset, project=None):
+    url = "items/" + ident(asset)
+    if project is not None:
+        url += "?" + urlencode({"project": project})
+    return request(url)
+
+
+def read_job(key):
+    return request("jobs/" + quote(key, safe=""))
+
+
+def wait_for(job, timeout):
+    until = time.monotonic() + timeout
+    while job["status"] in ("queued", "running"):
+        if time.monotonic() >= until:
+            raise RuntimeError(f"等待超时。任务 {job['id']} 仍在后台，可用 wait 继续等待。")
+        time.sleep(0.8)
+        job = read_job(job["id"])
+    job["items"] = [read_item(key) for key in job["ids"]]
+    return job
+
+
+def options(args, *keys):
+    return {key: getattr(args, key) for key in keys if getattr(args, key) is not None}
+
+
+def run(args):
+    cmd = args.cmd
+    connect()
+    if cmd == "import":
+        path = Path(os.environ.get("SB_CALLER", ".")) / Path(args.wav).expanduser()
+        if not path.is_file() or path.suffix.lower() != ".wav":
+            raise ValueError("请指定已有的 WAV 文件")
+        if path.stat().st_size > 128 * 1024**2:
+            raise ValueError("文件大于 128 MiB")
+        query = urlencode(
+            dict(
+                title=args.title or path.stem[:80],
+                project=args.project,
+                collection=args.collection,
+                parent=args.parent,
+                ref=args.ref,
+                usage=args.usage,
+            ),
+            doseq=True,
+        )
+        return request("import?" + query, path.read_bytes())
+    if cmd in ("jobs", "history"):
+        return request(cmd)
+    if cmd == "projects":
+        return request("summary")["projects"]
+    if cmd == "status":
+        return request("summary")
+    if cmd == "evidence":
+        return request(f"items/{ident(args.id)}/evidence/{args.index}")
+    if cmd == "show":
+        return read_item(args.id, args.project)
+    if cmd == "annotate":
+        project = args.project if args.project is not None else read_item(args.id)["project"]
+        data = options(args, "collection", "role", "action", "notes", "target", "rights")
+        if args.tag is not None or args.clear_tags:
+            data["tags"] = args.tag or []
+        if not data:
+            raise ValueError("请提供至少一个项目标注字段")
+        return request("annotate", dict(id=args.id, project=project, data=data))
+    if cmd in ("search", "list"):
+        query = options(
+            args,
+            "project",
+            "q",
+            "field",
+            "collection",
+            "kind",
+            "usage",
+            "clip",
+            "at",
+            "tolerance",
+            "limit",
+            "offset",
+            "order",
+        )
+        if args.favorites:
+            query["favorite"] = 1
+        if cmd == "search":
+            return request("items?" + urlencode(query))
+        # Preserve the list command's original array shape for local scripts.
+        rows = []
+        query["limit"] = args.limit if args.limit is not None else 100
+        while True:
+            page = request("items?" + urlencode(query))
+            for item in page["items"]:
+                item["path"] = str(HOME / "library" / (item["id"] + ".wav"))
+            rows.extend(page["items"])
+            query["offset"] += len(page["items"])
+            if args.limit is not None or not page["items"] or query["offset"] >= page["total"]:
+                break
+        return rows
+    if cmd == "translate":
+        return request("translate", {"prompt": args.prompt})
+    if cmd == "generate":
+        job = request(
+            "generate",
+            options(
+                args,
+                "prompt",
+                "caption",
+                "project",
+                "title",
+                "count",
+                "duration",
+                "seed",
+                "steps",
+                "collection",
+            ),
+        )
+        return job if args.no_wait else wait_for(job, args.timeout)
+    if cmd == "job":
+        return read_job(args.id)
+    if cmd == "wait":
+        return wait_for(read_job(args.id), args.timeout)
+    if cmd == "cancel":
+        return request("cancel", {"id": args.id})
+    if cmd == "favorite":
+        return request("update", {"id": args.id, "favorite": not args.off})
+    if cmd == "update":
+        payload = options(args, "id", "title", "project")
+        if args.also:
+            projects = [name.strip() for name in args.also]
+            if not all(projects):
+                raise ValueError("附加项目名不能为空，清空关联请用 --clear-also。")
+            payload["projects"] = list(dict.fromkeys(projects))
+        elif args.clear_also:
+            payload["projects"] = []
+        if len(payload) == 1:
+            raise ValueError("请指定 --title、--project、--also 或 --clear-also。")
+        return request("update", payload)
+    if cmd == "export":
+        settings = options(
+            args, "start", "end", "fade_in", "fade_out", "normalize", "gain_db", "rate", "channels"
+        )
+        return request(
+            "export", {**options(args, "id", "project", "name", "saved_edit"), "settings": settings}
+        )
+
+
+def parser():
+    p = argparse.ArgumentParser(prog="soundbench", description="SoundBench 本地音效工作台 · JSON 接口")
+    commands = p.add_subparsers(dest="cmd", required=True, title="命令")
+    commands.add_parser("init", help="在外部数据目录初始化空工作区")
+    commands.add_parser("verify", help="校验清单、索引和音频摘要")
+    commands.add_parser("reindex", help="从工作区清单重建索引")
+    commands.add_parser("backup", help="复制并校验工作区").add_argument("target")
+    commands.add_parser("restore", help="从备份恢复到新的空工作区").add_argument("source")
+    migration = commands.add_parser("migrate", help="只读预检旧版工作台，加 --apply 后复制到空工作区")
+    migration.add_argument("source")
+    migration.add_argument("--manifest", help="项目和原料关系映射")
+    migration.add_argument("--evidence", help="复制清单列出的只读配方和制作记录")
+    migration.add_argument("--state", help="旧工作台返回的状态快照")
+    migration.add_argument("--apply", action="store_true")
+    commands.add_parser("projects", help="列出项目")
+    commands.add_parser("history", help="列出导出记录和路径")
+    ingest = commands.add_parser("import", help="把本地 WAV 复制到素材库")
+    ingest.add_argument("wav", help="WAV 路径")
+    ingest.add_argument("--project", default="", help="项目名")
+    ingest.add_argument("--title", help="素材名")
+    ingest.add_argument("--parent", action="append", default=[], help="原料 ID，可重复")
+    ingest.add_argument("--ref", action="append", default=[], help="配方相对路径或来源说明，可重复")
+    ingest.add_argument(
+        "--usage", choices=("import", "baseline", "game", "take", "source"), default="import"
+    )
+    ingest.add_argument("--collection", default="", help="项目内分组")
+    commands.add_parser("status", help="当前工作区统计与模型状态")
+    evidence = commands.add_parser("evidence", help="按序号读取已归档的制作记录")
+    evidence.add_argument("id")
+    evidence.add_argument("index", type=int, help="从 0 开始")
+    show = commands.add_parser("show", help="素材详情、原料、成品、事件与项目标注")
+    show.add_argument("id")
+    show.add_argument("--project")
+    note = commands.add_parser("annotate", help="保存项目内的分组、角色、动作、标签、备注与用途")
+    note.add_argument("id")
+    for name in ("project", "collection", "role", "action", "notes", "target", "rights"):
+        note.add_argument("--" + name)
+    tags = note.add_mutually_exclusive_group()
+    tags.add_argument("--tag", action="append", help="替换标签，可重复")
+    tags.add_argument("--clear-tags", action="store_true")
+    for name in ("search", "list"):
+        paged = name == "search"
+        listing = commands.add_parser(name, help="分页检索" if paged else "列出素材，默认返回全部")
+        listing.add_argument("q", nargs="?", default="", help="查询文字")
+        listing.add_argument(
+            "--field",
+            choices=(
+                "all",
+                "prompt",
+                "seed",
+                "id",
+                "tags",
+                "path",
+                "event",
+                "batch",
+                "sha256",
+                "prompt_id",
+            ),
+        )
+        listing.add_argument("--project", help="关联项目，空字符串表示通用素材")
+        listing.add_argument("--collection")
+        listing.add_argument("--clip", help="复听片段编号")
+        listing.add_argument("--at", type=float, help="复听时间点，秒")
+        listing.add_argument("--tolerance", type=float, help="时间点前后允许误差，秒")
+        listing.add_argument("--kind", choices=("import", "generated"))
+        listing.add_argument("--usage", choices=("source", "game", "take", "baseline", "import"))
+        listing.add_argument("--favorites", action="store_true")
+        listing.add_argument("--order", choices=("new", "old", "title"))
+        listing.add_argument("--limit", type=int, default=50 if paged else None)
+        listing.add_argument("--offset", type=int, default=0)
+    commands.add_parser("translate", help="预览英文提示词").add_argument("prompt")
+    gen = commands.add_parser("generate", help="生成音效，默认等待完成")
+    gen.add_argument("prompt", help="中文或英文音效描述")
+    gen.add_argument("--caption", help="手动指定发给模型的英文描述")
+    gen.add_argument("--project", default="", help="归入项目，默认通用")
+    gen.add_argument("--collection", help="项目内分组")
+    gen.add_argument("--title", help="音效名称")
+    gen.add_argument("--duration", type=float, default=3, help="时长（0.3 至 60 秒）")
+    gen.add_argument("--count", type=int, default=1, choices=range(1, 9), help="变体数量")
+    gen.add_argument("--seed", type=int, help="指定起始种子，默认随机")
+    gen.add_argument("--steps", type=int, default=8, help="推理步数")
+    gen.add_argument("--no-wait", action="store_true", help="返回任务信息，不等待生成")
+    commands.add_parser("jobs", help="列出任务")
+    commands.add_parser("job", help="查询任务").add_argument("id")
+    commands.add_parser("cancel", help="请求取消任务").add_argument("id")
+    wait = commands.add_parser("wait", help="等待任务并返回结果")
+    wait.add_argument("id")
+    for command in (gen, wait):
+        command.add_argument(
+            "--timeout", type=int, default=1800, help="等待秒数，默认 1800，超时不取消"
+        )
+    favorite = commands.add_parser("favorite", help="收藏素材")
+    favorite.add_argument("id")
+    favorite.add_argument("--off", action="store_true", help="取消收藏")
+    update = commands.add_parser("update", help="重命名或更改素材分类")
+    update.add_argument("id")
+    update.add_argument("--title", help="新名称")
+    update.add_argument("--project", help="新项目，空字符串表示通用素材")
+    links = update.add_mutually_exclusive_group()
+    links.add_argument(
+        "--also", action="append", metavar="NAME", help="设置关联项目，可重复指定多个项目"
+    )
+    links.add_argument("--clear-also", action="store_true", help="清空全部附加关联")
+    export = commands.add_parser("export", help="导出 WAV")
+    export.add_argument("id")
+    export.add_argument("--saved-edit", action="store_true", help="取出该项目保存的剪辑，显式参数优先")
+    export.add_argument("--name", help="导出文件名")
+    export.add_argument("--project", help="导出项目，不改变原始素材分类")
+    export.add_argument("--start", type=float, help="起点（秒）")
+    export.add_argument("--end", type=float, help="终点（秒）")
+    export.add_argument("--fade-in", type=float, help="淡入（毫秒）")
+    export.add_argument("--fade-out", type=float, help="淡出（毫秒）")
+    export.add_argument("--normalize", action="store_true", help="峰值归一化")
+    export.add_argument("--gain-db", type=float, help="增益（dB）")
+    export.add_argument("--channels", type=int, choices=(1, 2), help="声道数")
+    export.add_argument("--rate", type=int, choices=(44100, 48000), help="采样率（Hz）")
+    return p
+
+
+def without_peaks(value):
+    if isinstance(value, dict):
+        return {k: without_peaks(v) for k, v in value.items() if k != "peaks"}
+    if isinstance(value, list):
+        return [without_peaks(v) for v in value]
+    return value
+
+
+def main():
+    args = parser().parse_args()
+    if args.cmd in ("init", "migrate", "verify", "reindex", "backup", "restore"):
+        from . import transfer
+
+        try:
+            result = transfer.run(args)
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, RuntimeError) as error:
+            result = {"ok": False, "errors": [str(error)]}
+        print(json.dumps(result, ensure_ascii=False, allow_nan=False))
+        return 0 if result["ok"] else 1
+    try:
+        result = run(args)
+        print(json.dumps(without_peaks(result), ensure_ascii=False, allow_nan=False))
+        if args.cmd in ("generate", "wait") and result["status"] in ("error", "cancelled"):
+            return 1
+        return 0
+    except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+        print(json.dumps({"error": str(exc)}, ensure_ascii=False), file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print('{"error":"已停止等待。请用 jobs 查看后台任务。"}', file=sys.stderr)
+        return 130
+
+
+if __name__ == "__main__":
+    sys.exit(main())

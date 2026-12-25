@@ -1,0 +1,3 @@
+# Core library, local UI and non-destructive editing. No inference runtime required.
+numpy>=1.26,<3
+scipy>=1.12,<2

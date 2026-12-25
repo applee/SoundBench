@@ -1,0 +1,230 @@
+"""Service and CLI smoke tests. No user data, network services, Metal or installed models."""
+
+import contextlib
+import hashlib
+import http.client
+import json
+import os
+import socket
+import subprocess
+import sys
+from pathlib import Path
+
+from tests.test_catalog import WorkspaceTest
+
+BASE = Path(__file__).resolve().parents[1]
+
+
+def free_port():
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+class ServiceTests(WorkspaceTest):
+    def setUp(self):
+        super().setUp()
+        self.port = free_port()
+        self.env = {
+            **os.environ,
+            "SOUNDBENCH_DATA": str(self.base),
+            "SOUNDBENCH_PYTHON": sys.executable,
+            "SOUNDBENCH_PORT": str(self.port),
+            "SOUNDBENCH_HOME": str(self.root),
+            "SOUNDBENCH_MODELS": str(self.base / "none"),
+        }
+        self.addCleanup(self.stop)
+
+    def command(self, name, *args, ok=True, env=None):
+        proc = subprocess.run(
+            ["/bin/bash", str(BASE / name), *args],
+            cwd=self.base,
+            text=True,
+            capture_output=True,
+            timeout=25,
+            env=env or self.env,
+        )
+        if ok:
+            self.assertEqual(proc.returncode, 0, msg=proc.stderr[:350] + proc.stdout[:350])
+        else:
+            self.assertNotEqual(proc.returncode, 0)
+        return proc.stdout
+
+    def stop(self):
+        if (BASE / "service").is_file():
+            self.command("service", "stop")
+
+    def cli(self, *args):
+        return json.loads(self.command("soundbench", *args))
+
+    def get(self, path, *, post=None, status=200, headers=None):
+        with contextlib.closing(http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)) as conn:
+            opts = (
+                {"Content-Type": "application/json", "X-SoundBench": "1"}
+                if headers is None
+                else headers
+            )
+            conn.request(
+                "GET" if post is None else "POST",
+                "/api/" + path,
+                None if post is None else json.dumps(post),
+                opts,
+            )
+            r = conn.getresponse()
+            raw = r.read()
+            self.assertEqual(r.status, status, msg=raw[:140])
+            return json.loads(raw) if "json" in r.getheader("Content-Type", "") else raw
+
+    def test_isolated_offline_pipeline(self):
+        self.command("service", "start")
+        status = self.get("summary")
+        self.assertNotIn("items", status)
+        self.assertFalse(status["model"]["available"])
+        self.assertEqual(status["facets"]["total"], 0)
+        self.assertEqual(self.get("summary?since=" + status["version"]), {"version": status["version"]})
+        self.get("generate", post={"prompt": "rain"}, status=400)
+        self.assertEqual(self.cli("translate", "刀风"), {"caption": "blade swish"})
+        first = self.cli("import", "tone.wav", "--title", "琴弦", "--project", "庭院")
+        i = first["id"]
+        self.assertEqual(self.get("audio/" + i), self.wav.read_bytes())
+        self.assertEqual(self.get("items/" + i)["peaks"][1], 0.0092)
+        self.assertNotIn("peaks", self.get("items")["items"][0])
+        self.cli("update", i, "--also", "茶馆")
+        self.cli(
+            "annotate",
+            i,
+            "--project",
+            "茶馆",
+            "--collection",
+            "乐师",
+            "--tag",
+            "竖琴",
+            "--notes",
+            "第一场",
+        )
+        self.assertEqual(self.cli("show", i, "--project", "茶馆")["notes"], "第一场")
+        self.assertEqual(self.cli("search", "竖琴", "--field", "tags", "--project", "茶馆")["total"], 1)
+        self.assertEqual(self.cli("search", "第一场", "--project", "庭院")["total"], 0)
+        self.get("annotate", post={"id": i, "project": "茶馆", "data": {"edit": {"end": 0.045}}})
+        derived = self.cli(
+            "import", "tone.wav", "--title", "和弦", "--parent", i, "--ref", "recipe.json"
+        )
+        self.assertEqual(self.cli("show", i)["outputs"][0]["id"], derived["id"])
+        self.assertEqual(self.cli("search", "recipe.json", "--field", "path")["total"], 1)
+        self.assertEqual(self.cli("list", "--project", "茶馆")[0]["id"], i)
+        self.cli("favorite", i)
+        self.assertEqual(self.get("items?favorite=1")["total"], 1)
+        self.assertEqual(len(self.get("items?limit=1&offset=1")["items"]), 1)
+        self.get("items?limit=100000", status=400)
+        self.get("items?at=NaN", status=400)
+        self.get("items?field=oops", status=400)
+        self.get("items/" + i + "X", status=400)
+        self.get("summary", headers={"Host": "test.invalid"}, status=403)
+        self.get(
+            "update",
+            post={"id": i, "title": "x"},
+            status=403,
+            headers={"Origin": "https://test.invalid"},
+        )
+        self.get(
+            "update",
+            post={"id": i, "title": "x"},
+            status=403,
+            headers={"Content-Type": "application/json"},
+        )
+        audio = self.get("preview", post={"id": i, "settings": {"end": 0.045}})
+        dest = self.cli("export", i, "--project", "茶馆", "--end", ".045")
+        self.assertEqual(Path(dest["path"]).read_bytes(), audio)
+        self.assertEqual(dest["sha256"], hashlib.sha256(audio).hexdigest())
+        self.assertEqual(self.get("state")["history"][0]["item_id"], i)
+        self.assertEqual(self.get("summary")["facets"]["total"], 2)
+        self.command("soundbench", "reindex", ok=False)
+        self.stop()
+        self.command("service", "start")
+        self.assertEqual(self.cli("show", i, "--project", "茶馆")["edit"]["end"], 0.045)
+        self.assertEqual(self.get("file/" + dest["id"]), audio)
+        self.assertEqual(self.cli("show", i)["title"], "琴弦")
+        self.assertEqual(self.get("audio/" + i), self.wav.read_bytes())
+
+    def test_cli_can_render_saved_project_settings_without_changing_defaults(self):
+        item = self.add("同一击", projects=["第二幕"])
+        self.studio.annotate(item["id"], "第二幕", {"edit": {"end": 0.05, "gain_db": -3}})
+        ref = self.cli("export", item["id"], "--project", "第二幕", "--saved-edit")
+        self.assertEqual(ref["settings"]["duration"], 0.05)
+        self.assertEqual(ref["settings"]["gain_db"], -3)
+        self.assertEqual(ref["edit_project"], "第二幕")
+        plain = self.cli("export", item["id"], "--project", "第二幕")
+        self.assertEqual(plain["settings"]["duration"], 0.1)
+        self.command("soundbench", "export", item["id"], "--project", "剧场", "--saved-edit", ok=False)
+        self.assertEqual(len(self.cli("history")), 2)
+
+    def test_another_workspace_cannot_mutate_or_stop_this_server(self):
+        self.command("service", "start")
+        pid = self.get("ping")["pid"]
+        self.command("service", "start")
+        other = self.base / "elsewhere"
+        other.mkdir()
+        from app.store import Studio
+
+        Studio(other)
+        alternate = dict(self.env, SOUNDBENCH_HOME=str(other))
+        self.command("service", "stop", env=alternate, ok=False)
+        self.command("soundbench", "import", "tone.wav", env=alternate, ok=False)
+        self.assertEqual(self.get("ping")["pid"], pid)
+        self.assertEqual(self.get("items")["total"], 0)
+        self.command("service", "start", env=dict(self.env, SOUNDBENCH_PORT=str(free_port())), ok=False)
+
+    def test_unmounted_or_missing_workspace_does_not_create_files(self):
+        missing = self.base / "missing"
+        env = dict(self.env, SOUNDBENCH_HOME=str(missing))
+        self.command("service", "start", env=env, ok=False)
+        self.assertFalse(missing.exists())
+        self.assertFalse((BASE / "runtime").exists())
+
+    def test_command_uses_caller_directory_and_separate_storage(self):
+        new = self.base / "isolated new"
+        env = dict(self.env, SOUNDBENCH_HOME=str(new))
+        self.command("soundbench", "init", env=env)
+        self.assertTrue((new / "workspace.json").exists())
+        files = self.base / "do not touch"
+        (files / "library").mkdir(parents=True)
+        (files / "library" / "projects.json").write_text("[]")
+        self.command("soundbench", "init", env=dict(env, SOUNDBENCH_HOME=str(files)), ok=False)
+        self.assertFalse((files / "workspace.json").exists())
+        self.assertFalse((files / "runtime").exists())
+
+
+class DurableJobs(WorkspaceTest):
+    def test_interrupted_batch_never_resubmits_or_loses_previous_output(self):
+        job = "1" * 20
+        old = self.add("一声鼓", batch=job, kind="generated", variant=1)
+        directory = self.root / "jobs"
+        directory.mkdir(exist_ok=True)
+        path = directory / (job + ".json")
+        path.write_text(
+            json.dumps(
+                dict(
+                    id=job,
+                    created="2024-05-02",
+                    title="鼓",
+                    prompt="drum",
+                    caption="drum",
+                    status="running",
+                    ids=[],
+                    count=2,
+                    done=0,
+                    error="",
+                    project="剧场",
+                )
+            )
+        )
+        from app.store import Studio
+
+        db = Studio(self.root)
+        self.assertIn(job, db.jobs)
+        self.assertEqual(db.jobs[job]["status"], "error")
+        self.assertEqual(db.jobs[job]["done"], 1)
+        self.assertEqual(db.jobs[job]["ids"], [old["id"]])
+        self.assertNotEqual(json.loads(path.read_text())["status"], "running")
+        db.reindex()
+        self.assertIn(job, Studio(self.root).jobs)

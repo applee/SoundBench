@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>SoundBench · 本地音频工作台</title>
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/core.js"></script>
+    <script defer src="/player.js"></script>
+    <script defer src="/generator.js"></script>
+    <script defer src="/inspector.js"></script>
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap head">
+        <div class="brand">
+          <img src="/icon.svg" width="34" height="34" alt="" />SoundBench <small>v0.1</small>
+        </div>
+        <span class="divider"></span>
+        <button id="projects" class="projectBtn" title="切换或新建项目">
+          <i data-i="box"></i><span id="scope">全部项目</span><i data-i="down"></i>
+        </button>
+        <nav aria-label="工作模式">
+          <button id="libraryMode" class="active"><i data-i="library"></i>素材库</button>
+          <button id="cueMode"><i data-i="timeline"></i>事件反查</button>
+          <button id="createMode"><i data-i="magic"></i>生成音效</button>
+        </nav>
+        <div class="tools">
+          <span class="engine" id="engine"><b class="dot"></b><span id="model">正在连接</span></span>
+          <button id="queue" class="quiet" title="生成队列与历史任务">
+            <i data-i="layers"></i><span>任务</span><b id="pending" hidden></b>
+          </button>
+          <button id="history" class="quiet" title="导出记录">
+            <i data-i="history"></i><span>导出记录</span>
+          </button>
+          <button id="help" class="icon" title="快捷键和使用说明"><i data-i="help"></i></button>
+        </div>
+      </div>
+    </header>
+    <main class="wrap">
+      <section id="browser" class="panel library" aria-label="查找声音">
+        <div class="heading">
+          <h2><span id="listTitle">声音素材</span> <span class="badge" id="nItems">0</span></h2>
+          <div class="spacer"></div>
+          <button class="plain small" id="clear" hidden>清空筛选</button>
+          <button class="soft" id="import"><i data-i="import"></i>导入 WAV</button>
+          <input type="file" id="files" accept=".wav,audio/wav" multiple hidden />
+        </div>
+        <div class="filters">
+          <div id="cueForm" hidden>
+            <label>复听片段<select id="clipId"></select></label>
+            <label>时间点（秒）<input id="at" type="number" step="0.01" min="0" placeholder="整段" /></label>
+            <label
+              >前后误差<select id="window">
+                <option value="0">精确</option>
+                <option value="0.1" selected>0.1 s</option>
+                <option value="0.5">0.5 s</option>
+                <option value="1">1 s</option>
+              </select></label
+            >
+          </div>
+          <div class="search">
+            <i data-i="search"></i>
+            <input
+              id="search"
+              type="search"
+              placeholder="搜索名称、提示词、种子…"
+              aria-label="搜索素材"
+              maxlength="1024"
+              autocomplete="off"
+            />
+            <select id="field" aria-label="搜索字段">
+              <option value="all">全部字段</option>
+              <option value="prompt">提示词</option>
+              <option value="seed">种子</option>
+              <option value="event">事件</option>
+              <option value="path">文件路径</option>
+              <option value="tags">标签</option>
+              <option value="prompt_id">同提示词</option>
+              <option value="id">素材 ID</option>
+              <option value="batch">批次 ID</option>
+              <option value="sha256">SHA-256</option>
+            </select>
+          </div>
+          <div class="filterLine">
+            <select id="collection" aria-label="项目内分组">
+              <option value="">全部分组</option>
+            </select>
+            <select id="usage" aria-label="素材类型">
+              <option value="">全部类型</option>
+              <option value="source">生成原声</option>
+              <option value="game">游戏成品</option>
+              <option value="take">加工候选</option>
+              <option value="baseline">基准录音</option>
+              <option value="import">导入音频</option>
+            </select>
+          </div>
+        </div>
+        <div class="tabs">
+          <button class="tab active" id="all">全部</button
+          ><button class="tab" id="favorites"><i data-i="heart"></i>收藏</button>
+          <div class="spacer"></div>
+          <button class="plain small" id="compare"><i data-i="compare"></i>A/B 对比</button>
+          <span class="divider"></span
+          ><button class="plain small" id="sort">
+            <i data-i="sort"></i><span id="sorting">最新加入</span>
+          </button>
+        </div>
+        <div id="compareBar" hidden></div>
+        <div id="rows" aria-label="素材列表"></div>
+        <footer class="pager">
+          <span id="result" aria-live="polite"></span>
+          <div class="spacer"></div>
+          <button id="prev" class="icon" title="上一页"><i data-i="left"></i></button>
+          <span id="pageLabel"></span>
+          <button id="next" class="icon" title="下一页"><i data-i="right"></i></button>
+        </footer>
+      </section>
+      <aside id="composer" hidden>
+        <section class="panel generator">
+          <div class="heading">
+            <h2><i data-i="magic"></i>生成音效</h2>
+            <span class="tag">本地 MLX</span>
+          </div>
+          <div class="field">
+            <div class="labelLine">
+              <label for="prompt">声音描述</label
+              ><button id="translate" class="small plain"><i data-i="languages"></i>英文预览</button>
+            </div>
+            <div class="promptBox">
+              <textarea
+                maxlength="1024"
+                id="prompt"
+                rows="5"
+                placeholder="描述想要的声音、环境和质感…"
+              ></textarea>
+              <div class="labelLine">
+                <span class="hint" id="promptHint">中文自动转英文</span
+                ><span class="counter" id="countText">0 / 1024</span>
+              </div>
+            </div>
+            <div id="englishBox" hidden>
+              <div class="labelLine">
+                <label for="english">模型提示词 · 可编辑</label
+                ><button id="hideEng" class="plain small">收起</button>
+              </div>
+              <textarea id="english" maxlength="1600" rows="4" lang="en"></textarea>
+            </div>
+          </div>
+          <div id="presets"></div>
+          <div class="field">
+            <div class="labelLine">
+              <label for="duration">音效时长</label>
+              <div class="num">
+                <input
+                  id="duration"
+                  type="number"
+                  min="0.3"
+                  max="60"
+                  step=".1"
+                  value="3"
+                  aria-label="时长（秒）"
+                />s
+              </div>
+            </div>
+            <input aria-label="调整时长" id="length" type="range" min="0.3" max="60" step=".1" value="3" />
+            <div class="labelLine hint"><span>0.3 s</span><span>60 s</span></div>
+          </div>
+          <div class="field">
+            <div class="labelLine"><label>生成数量</label><span class="hint">不同随机种子</span></div>
+            <div class="segments" id="counts"></div>
+          </div>
+          <div class="field">
+            <div class="labelLine">
+              <label for="seed">随机种子</label
+              ><button id="random" class="plain small" title="换一个随机种子">
+                <i data-i="dice"></i>换一组
+              </button>
+            </div>
+            <input
+              id="seed"
+              type="text"
+              inputmode="numeric"
+              placeholder="自动随机"
+              maxlength="10"
+              autocomplete="off"
+            />
+          </div>
+          <div class="field labelLine">
+            <label for="steps">生成步数</label>
+            <div class="num"><input type="number" id="steps" value="8" min="1" max="32" step="1" /></div>
+          </div>
+          <div class="field options">
+            <div class="labelLine">
+              <label for="dest">保存到项目</label
+              ><button class="plain small" id="newProject"><i data-i="plus"></i>新建</button>
+            </div>
+            <select id="dest" aria-label="保存到项目"></select>
+          </div>
+          <div class="field">
+            <div class="labelLine"><label for="generateCollection">项目内分组</label></div>
+            <input
+              id="generateCollection"
+              type="text"
+              list="groupNames"
+              placeholder="可选，输入或选择分组"
+              maxlength="80"
+            />
+          </div>
+          <p id="modelReason" class="hint"></p>
+          <button class="primary generate" id="create">
+            <i data-i="wave"></i><span>生成音效</span><kbd>⌘ ↵</kbd>
+          </button>
+          <div id="job" hidden></div>
+          <div class="credit" id="credit">Powered by Stability AI</div>
+          <div id="recent"></div>
+        </section>
+      </aside>
+      <div class="workspace">
+        <section class="panel editor">
+          <div class="contextLine">
+            <button class="plain small" id="previousAsset" hidden><i data-i="left"></i>返回</button>
+            <span id="kindBadge"></span><span id="trail"></span>
+            <div class="spacer"></div>
+            <button id="more" class="icon" title="素材操作"><i data-i="more"></i></button>
+          </div>
+          <div class="editorHead">
+            <button id="play" class="play" title="播放或暂停（空格）" aria-label="播放或暂停">
+              <i data-i="play"></i>
+            </button>
+            <div class="identity">
+              <div class="line">
+                <h1 id="title">选择音效</h1>
+                <button id="editTitle" class="icon" title="编辑名称与归属项目"><i data-i="edit"></i></button>
+              </div>
+              <div id="info" class="hint"></div>
+            </div>
+            <div class="spacer"></div>
+            <button id="fav" class="icon" title="收藏或取消收藏"><i data-i="heart"></i></button>
+            <button class="soft" id="reuse" title="复用提示词和参数">
+              <i data-i="reuse"></i><span>复用参数</span>
+            </button>
+            <button class="primary" id="export"><i data-i="export"></i><span>导出 WAV</span></button>
+          </div>
+          <div id="waveBox">
+            <canvas id="wave" aria-label="音频波形，点击定位，拖动边缘裁剪"></canvas>
+            <div id="clip">
+              <div id="leftGrip" class="grip" data-side="start"></div>
+              <div id="rightGrip" class="grip" data-side="end"></div>
+            </div>
+            <div id="cursor"></div>
+            <div id="noAudio" hidden>选择下方音效或生成一段新声音</div>
+          </div>
+          <div class="transport">
+            <button class="icon" id="rewind" title="回到选区起点"><i data-i="rewind"></i></button>
+            <button class="icon" id="loop" title="循环播放选区"><i data-i="loop"></i></button>
+            <div class="clock">
+              <b id="clock">00:00.000</b><span>/</span><span id="total">00:00.000</span>
+            </div>
+            <div class="spacer"></div>
+            <div class="trim">
+              <i data-i="cut"></i><span>选区</span
+              ><input id="start" aria-label="起点（秒）" type="number" min="0" step="0.001" /><span>–</span
+              ><input id="end" aria-label="终点（秒）" type="number" min="0" step="0.001" /><span>s</span>
+            </div>
+            <button class="icon" id="reset" title="重置所有编辑"><i data-i="reset"></i></button>
+          </div>
+          <div class="adjust">
+            <label
+              >淡入
+              <div class="num">
+                <input
+                  id="fadeIn"
+                  type="number"
+                  min="0"
+                  max="120000"
+                  value="0"
+                  step="1"
+                  aria-label="淡入毫秒"
+                />ms
+              </div></label
+            >
+            <label
+              >淡出
+              <div class="num">
+                <input
+                  id="fadeOut"
+                  type="number"
+                  min="0"
+                  max="120000"
+                  value="0"
+                  step="1"
+                  aria-label="淡出毫秒"
+                />ms
+              </div></label
+            >
+            <label class="gain"
+              ><i data-i="volume"></i
+              ><input
+                id="gain"
+                type="range"
+                min="-24"
+                max="12"
+                step=".5"
+                value="0"
+                aria-label="增益分贝"
+              /><span id="db">0 dB</span></label
+            >
+            <label title="把选区峰值调整到 −1 dBFS，再应用增益"
+              >峰值归一化<input id="norm" type="checkbox" role="switch"
+            /></label>
+            <button class="soft" id="saveEdit" title="为当前项目保存剪辑">
+              <i data-i="save"></i><span>保存剪辑</span>
+            </button>
+          </div>
+        </section>
+        <section class="panel record" id="record">
+          <div class="tabs">
+            <button class="tab active" id="sourceTab">制作记录</button>
+            <button class="tab" id="eventTab">事件与用途<span id="eventCount"></span></button>
+            <button class="tab" id="noteTab">项目标注</button>
+            <button class="tab" id="fileTab">文件信息</button>
+          </div>
+          <div id="inspector"></div>
+        </section>
+      </div>
+    </main>
+    <datalist id="groupNames"></datalist>
+    <dialog id="modal">
+      <div class="modalHeading">
+        <h2 id="modalTitle"></h2>
+        <button id="close" class="icon" title="关闭"><i data-i="close"></i></button>
+      </div>
+      <div id="body"></div>
+    </dialog>
+    <div role="status" id="toast" hidden></div>
+  </body>
+</html>

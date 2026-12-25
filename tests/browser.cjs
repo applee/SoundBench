@@ -1,0 +1,151 @@
+// Optional UI integration test. Chrome + playwright-core. Never touches a running workspace.
+const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
+const fs = require('node:fs');
+const path = require('node:path');
+const net = require('node:net');
+const os = require('node:os');
+const { chromium } = require('playwright-core');
+const cwd = path.join(__dirname, '..');
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-browser-'));
+const data = path.join(root, 'demo');
+const python = process.env.SOUNDBENCH_PYTHON || 'python3';
+const env = {
+  ...process.env,
+  SOUNDBENCH_HOME: path.join(data, 'workspace'),
+  SOUNDBENCH_DATA: data,
+  SOUNDBENCH_PYTHON: python,
+  SOUNDBENCH_MODELS: path.join(data, 'none'),
+};
+const run = (cmd, ...args) => execFileSync(cmd, args, { env, cwd, encoding: 'utf8', timeout: 30000 });
+const server = net.createServer();
+async function test() {
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  env.SOUNDBENCH_PORT = String(server.address().port);
+  await new Promise((resolve) => server.close(resolve));
+  run(python, '-B', '-m', 'tests.prepare_browser', data);
+  run('./service', 'start');
+  let browser;
+  try {
+    const url = 'http://127.0.0.1:' + env.SOUNDBENCH_PORT + '/';
+    browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true });
+    const page = await browser.newPage({ viewport: { width: 1366, height: 850 } });
+    const errors = [],
+      requests = [];
+    page.setDefaultTimeout(5000);
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('request', (r) => requests.push(r.url()));
+    await page.goto(url);
+    const $ = (s) => page.locator(s);
+    const titled = (title) =>
+      page.waitForFunction((t) => document.getElementById('title').textContent === t, title);
+    const resultCount = (n) =>
+      page.waitForFunction((n) => document.querySelectorAll('#rows .row').length === n, n);
+    const query = async (q, n) => {
+      await $('#search').fill(q);
+      await resultCount(n);
+    };
+    await resultCount(50);
+    await titled('落石 · 成品');
+    assert.equal(
+      requests.some((u) => u.includes('/api/state')),
+      false
+    );
+    assert.equal(await $('#rows .row').count(), 50);
+    await $('#next').click();
+    await resultCount(2);
+    await $('#prev').click();
+    await resultCount(50);
+    await query('落石', 2);
+    await $('#rows .row').first().click();
+    await titled('落石 · 成品');
+    await $('[data-link]').first().click();
+    await titled('落石 · 单层');
+    assert.match(await $('#inspector').textContent(), /A dry isolated stone/);
+    await $('#previousAsset').click();
+    await titled('落石 · 成品');
+    await $('#eventTab').click();
+    await $('[data-event]').first().click();
+    await resultCount(1);
+    assert.equal(await $('#clipId').inputValue(), 's09');
+    assert.equal(await $('#at').inputValue(), '1.95');
+    await $('#libraryMode').click();
+    await query('512', 1);
+    await titled('落石 · 单层');
+    await $('#noteTab').click();
+    await $('#tags').fill('道具，测试');
+    await $('#notes').fill('<em>保留文字</em>');
+    await $('#saveNote').click();
+    await page.waitForFunction(() => document.querySelector('#toast').textContent.includes('标注已保存'));
+    await $('#start').fill('0.1');
+    await $('#start').press('Tab');
+    await $('#saveEdit').click();
+    await page.waitForFunction(() => document.querySelector('#toast').textContent.includes('剪辑已保存'));
+    await $('#projects').click();
+    await $('[data-proj]').filter({ hasText: '巡演' }).click();
+    await page.waitForFunction(() => document.getElementById('gain').value === '-6');
+    assert.equal(await $('#start').inputValue(), '0.000');
+    await $('#export').click();
+    await $('#saveAudio').click();
+    await $('#locate').waitFor();
+    await $('#close').click();
+    await $('#projects').click();
+    await $('[data-proj]').filter({ hasText: '舞台' }).click();
+    await query('道具', 1);
+    await titled('落石 · 单层');
+    assert.equal(await $('#start').inputValue(), '0.100');
+    await $('#noteTab').click();
+    assert.equal(await $('#notes').inputValue(), '<em>保留文字</em>');
+    await $('#history').click();
+    await $('[data-restore]').first().click();
+    await page.waitForFunction(() => document.getElementById('gain').value === '-6');
+    assert.match(await $('#trail').textContent(), /巡演/);
+    await $('#projects').click();
+    await $('[data-proj]').filter({ hasText: '舞台' }).click();
+    await query('道具', 1);
+    await titled('落石 · 单层');
+    assert.equal(await $('#start').inputValue(), '0.100');
+    await $('#compare').click();
+    await query('候选 01', 1);
+    await $('#rows .row').filter({ hasText: '候选 01' }).click();
+    await titled('候选 01');
+    await $('[data-ab="0"]').click();
+    await titled('落石 · 单层');
+    await $('#quitAB').click();
+    await $('#export').click();
+    await $('#saveAudio').click();
+    await $('#locate').waitFor();
+    await $('#close').click();
+    await $('#createMode').click();
+    assert.equal(await $('#create').isDisabled(), true);
+    await $('#libraryMode').click();
+    await $('#files').setInputFiles(path.join(data, 'tone.wav'));
+    await titled('tone');
+    await $('#fav').click();
+    await $('#favorites').click();
+    await resultCount(1);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.reload();
+    await $('#search').waitFor();
+    await query('落石', 2);
+    await $('#rows .row').first().click();
+    await titled('落石 · 成品');
+    await $('#eventTab').click();
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    assert.deepEqual(errors, []);
+    console.log(
+      'Browser tests passed. Independent projects, search, lineage, events, A/B, edits, export, WAV import and mobile layout.'
+    );
+  } catch (e) {
+    console.error('Browser fixture for diagnosis', root);
+    throw e;
+  } finally {
+    if (browser) await browser.close();
+    run('./service', 'stop');
+  }
+  fs.rmSync(root, { recursive: true });
+}
+test().catch((e) => {
+  console.error(e);
+  process.exitCode = 1;
+});

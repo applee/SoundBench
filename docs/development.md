@@ -1,0 +1,43 @@
+# 开发与验证
+
+## 结构
+
+- `app/records.py` 校验记录、路径和外部配方。`app/projects.py` 管理稳定项目 ID 和项目内标注。
+- `app/store.py` 维护工作区、原件、任务和导出。活跃素材的 `project_id` 与 `project_ids` 决定关联关系，标注按项目和素材 ID 独立保存。只修改标注不会重写原声。
+- `app/catalog.py` 将有效记录派生为 SQLite 索引，按素材与各项目视图建立检索文档。短中文词使用相邻双字，较长文字使用 FTS5 trigram 和字面复核，单字使用子串查询。SQLite 缺少相应全文扩展时回退到字面匹配。普通修改只更新一条素材的文档。打开工作区仍需读取清单并与索引指纹比较。
+- `app/transfer.py` 处理旧库预检、复制、校验、工作区备份和恢复。迁移代码与具体游戏、角色和目录无关。
+- `app/server.py` 只监听本机地址。`app/control.py` 检查工作区和端口身份，`app/cli.py` 复用 HTTP 接口。离线维护命令直接处理工作区。`service` 和 `soundbench` 读取本机配置。
+- `app/static/` 为原生 HTML、CSS、JavaScript，无前端构建步骤。`core.js` 提供状态、图标和请求函数，`player.js` 负责播放编辑，`generator.js` 负责生成，`inspector.js` 负责关系与标注，`app.js` 负责检索、项目和页面启动。
+- `app/dsp.py` 负责本地 WAV 处理。`app/prompts.py` 提供本地词表与可选翻译。`app/jobs.py` 串行管理批次，`app/engine.py` 在独立子进程加载可选推理库。
+
+## 本地回归
+
+在仓库根目录运行。使用与应用相同的环境，`DATA` 取 [README](../README.md) 配置的绝对路径。测试只在独立临时工作区写入，若希望临时文件也在数据盘，可按下面的方式设置。
+
+```bash
+mkdir -p "$DATA/test-tmp"
+export TMPDIR="$DATA/test-tmp"
+export SOUNDBENCH_DATA="$DATA"
+export SOUNDBENCH_PYTHON="$DATA/.venv/bin/python"
+"$SOUNDBENCH_PYTHON" -B -m unittest discover -s tests -v
+```
+
+核心测试用标准库合成 WAV，覆盖音频边界、搜索、关联、项目剪辑、导出、异常恢复、只读预检、重复迁移、工作区锁、服务和 CLI。仅真实离线翻译用例需要本机已安装的翻译模型。常规测试不加载音效权重，也不能代替生成试听。
+
+可选浏览器回归需要 Node.js、`playwright-core` 和本地 Chromium 系浏览器。以下示例将测试依赖放在数据盘。请按实际安装位置设置 `CHROME_PATH`。
+
+```bash
+npm install --prefix "$DATA/browser-tests" playwright-core
+export NODE_PATH="$DATA/browser-tests/node_modules"
+export CHROME_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+node tests/browser.cjs
+```
+
+测试会创建两个示例项目，使用临时端口，覆盖分页、事件、筛选、来源跳转、跨项目草稿、A/B、导入、导出与窄屏操作。结束时只停止测试工作区。失败时保留诊断目录。界面宽度模拟不代表移动设备实测。
+
+## 维护注意事项
+
+- 变更索引结构或规范化规则时，递增 `app/catalog.py` 的 `VERSION`。索引可从事实清单重建。更改事实格式前应明确版本、预检、迁移与回退策略。
+- 原件和配方按数据处理。导入的项目路径只供登记，不自动运行脚本，也不写入游戏目录。
+- 发布前检查 Git 跟踪的文件与待添加的文件。不要提交本机配置、真实素材、私有 API 响应、权重、缓存和测试录屏。勿将开发者的实际生产库用作公开演示。
+- 格式检查可用 `ruff check app tests`、`ruff format --check app tests` 和 `prettier --check 'app/static/*.{js,html,css}' tests/browser.cjs`。
