@@ -37,6 +37,21 @@ function setMode(next) {
   if (mode === 'create') $('generateCollection').value = $('collection').value;
 }
 
+function goDesk(page) {
+  const query = new URLSearchParams();
+  if (current && page !== 'review') {
+    query.set('item', current.id);
+    query.set('project', current.view_project);
+  } else if (scope !== all) query.set('project', scope);
+  if (page === 'review' && mode === 'cue' && $('clipId').value) {
+    query.set('clip', $('clipId').value);
+    query.set('at', $('at').value || 0);
+  }
+  location.href = '/' + page + '?' + query;
+}
+click('openMix', () => goDesk('mix'));
+click('openPack', () => goDesk('delivery'));
+click('reviewMode', () => goDesk('review'));
 function clearFilters() {
   clearTimeout(debounce);
   for (const k of ['search', 'collection', 'usage', 'clipId', 'at']) $(k).value = '';
@@ -535,6 +550,7 @@ async function refresh(force = false) {
       setMode('cue');
       $('clipId').value = params.get('clip');
       $('at').value = params.get('at') || '';
+      if (params.get('exact') === '1') $('window').value = '0';
     }
     await loadPage({ prefer: deep || localStorage.getItem(storageKey('selected')) });
     if (next.warnings?.length) toast(next.warnings[0], true);

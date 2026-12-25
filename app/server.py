@@ -12,9 +12,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from . import dsp
 from .config import HOME, HOST, PORT, RELEASE, exclusive_workspace, instance, model_info
 from .jobs import Runner, translate_prompt
 from .records import BASE, ident, text
+from .reviews import stream_range
 from .store import Studio
 
 ADDRESS = ("127.0.0.1", PORT)
@@ -24,7 +26,19 @@ FILES = {
     "/style.css": ("style.css", "text/css"),
     "/icon.svg": ("icon.svg", "image/svg+xml"),
 }
-for name in ("core.js", "player.js", "generator.js", "inspector.js"):
+for page in ("mix", "review", "delivery"):
+    FILES["/" + page] = ("desk.html", "text/html")
+FILES["/desk.css"] = ("desk.css", "text/css")
+for name in (
+    "core.js",
+    "player.js",
+    "generator.js",
+    "inspector.js",
+    "desk.js",
+    "mix.js",
+    "review.js",
+    "delivery.js",
+):
     FILES["/" + name] = (name, "text/javascript")
 
 
@@ -53,6 +67,37 @@ class Handler(BaseHTTPRequestHandler):
         )
         self.end_headers()
         self.wfile.write(content)
+
+    def media(self, path, mime):
+        with path.open("rb") as src:
+            size = os.fstat(src.fileno()).st_size
+            request = self.headers.get("Range")
+            try:
+                start, end = stream_range(request, size) if request else (0, size - 1)
+            except ValueError:
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{size}")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            count = end - start + 1
+            self.send_response(206 if request else 200)
+            self.send_header("Content-Type", mime)
+            self.send_header("Content-Length", str(count))
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+            if request:
+                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+            self.end_headers()
+            src.seek(start)
+            while count:
+                chunk = src.read(min(256 * 1024, count))
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+                count -= len(chunk)
 
     def handle_request(self):
         path = urlsplit(self.path)
@@ -111,6 +156,26 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_data(db.evidence(ident(pieces[0]), int(pieces[2])))
                 asset = ident(route.removeprefix("/api/items/"))
                 return self.send_data(db.detail(asset, arg("project") if "project" in query else None))
+            if route == "/api/reviews":
+                return self.send_data(db.reviews.list(arg("project") if "project" in query else None))
+            if route.startswith("/api/reviews/"):
+                pieces = route.removeprefix("/api/reviews/").split("/")
+                if len(pieces) == 1:
+                    return self.send_data(db.reviews.detail(pieces[0]))
+                if len(pieces) == 2:
+                    return self.media(*db.reviews.media(*pieces))
+            if route.startswith("/api/mixes/"):
+                pieces = route.removeprefix("/api/mixes/").split("/")
+                asset = ident(pieces[0])
+                project = arg("project") if "project" in query else db.get(asset)["project"]
+                if len(pieces) == 1:
+                    return self.send_data(db.production.history(asset, project))
+                if len(pieces) == 2:
+                    return self.send_data(db.production.read(asset, project, pieces[1]))
+                if len(pieces) == 3 and pieces[2] == "wave":
+                    return self.media(db.production.wave(asset, project, pieces[1]), "audio/wav")
+            if route == "/api/deliveries":
+                return self.send_data(db.production.deliveries(arg("project")))
             if route == "/api/jobs":
                 with db.lock:
                     jobs = [runner.lookup(k) for k in reversed(db.jobs)]
@@ -121,8 +186,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_data(history)
             if route.startswith("/api/jobs/"):
                 return self.send_data(runner.lookup(route.split("/")[-1]))
+            if route.startswith("/api/peaks/"):
+                asset = ident(route.removeprefix("/api/peaks/"))
+                with db.render_lock:
+                    summary = dsp.waveform(
+                        db.source(asset),
+                        int(arg("bins") or 2048),
+                        float(arg("start") or 0),
+                        float(arg("end")) if arg("end") else None,
+                    )
+                return self.send_data(summary)
             if route.startswith("/api/audio/"):
-                return self.send_data(db.source(route.split("/")[-1]).read_bytes(), "audio/wav")
+                return self.media(db.source(route.split("/")[-1]), "audio/wav")
             if route.startswith("/api/file/"):
                 rec = db.history.get(route.split("/")[-1])
                 if not rec:
@@ -130,13 +205,17 @@ class Handler(BaseHTTPRequestHandler):
                 f = Path(rec["path"])
                 if f.is_symlink() or not f.resolve().is_relative_to(db.exports):
                     raise ValueError("文件路径无效")
-                return self.send_data(f.read_bytes(), "audio/wav")
+                return self.media(f, "audio/wav")
         else:
             if self.headers.get("X-SoundBench") != "1":
                 return self.send_data({"error": "缺少本机请求标记"}, code=403)
             size = int(self.headers.get("Content-Length", "-1"))
             if size < 0 or self.headers.get("Transfer-Encoding"):
                 raise ValueError("请求长度无效")
+            if route == "/api/reviews":
+                if self.headers.get_content_type() != "application/octet-stream":
+                    raise ValueError("请选择复听视频")
+                return self.send_data(db.reviews.receive(self.rfile, size))
             if route == "/api/import":
                 if not 44 <= size <= 128 * 1024 * 1024:
                     raise ValueError("请导入不超过 128 MiB 的 WAV 文件")
@@ -166,11 +245,22 @@ class Handler(BaseHTTPRequestHandler):
                         if collection:
                             db.annotate(item["id"], item["project"], {"collection": collection})
                         return self.send_data(item)
-            if size > 32768 or self.headers.get_content_type() != "application/json":
+            limit = 512 * 1024 if route == "/api/deliver" else 32768
+            if size > limit or self.headers.get_content_type() != "application/json":
                 raise ValueError("请使用 JSON 格式")
             data = json.loads(self.rfile.read(size))
             if not isinstance(data, dict):
                 raise ValueError("请提供对象参数")
+            if route == "/api/mix":
+                return self.send_data(db.production.save_mix(data))
+            if route == "/api/mix/preview":
+                return self.send_data(db.production.preview(data), "audio/wav")
+            if route == "/api/mix/select":
+                return self.send_data(db.production.decide(data))
+            if route == "/api/deliver":
+                return self.send_data(db.production.delivery(data))
+            if route == "/api/reviews/note":
+                return self.send_data(db.reviews.note(data))
             if route == "/api/translate":
                 return self.send_data({"caption": translate_prompt(data.get("prompt"))})
             if route == "/api/generate":
@@ -191,7 +281,19 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_data(db.export(data))
             if route == "/api/reveal":
                 location = db.exports
-                if data.get("item"):
+                if data.get("delivery"):
+                    rec = next(
+                        (
+                            r
+                            for r in db.production.deliveries(data.get("project"))
+                            if r["id"] == data["delivery"]
+                        ),
+                        None,
+                    )
+                    if not rec:
+                        raise ValueError("找不到这次交付")
+                    location = Path(rec["path"])
+                elif data.get("item"):
                     location = db.source(data["item"])
                 elif data.get("id"):
                     rec = db.history.get(str(data["id"]))

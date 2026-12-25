@@ -33,6 +33,26 @@ class AudioEdits(unittest.TestCase):
         wavfile.write(self.src, self.rate, samples)
         self.assertEqual(analyze(self.src)["peaks"], [0] * 239 + [1])
 
+    def test_peaks_in_window_and_bounds(self):
+        from app.dsp import waveform
+
+        x = np.zeros_like(self.stereo)
+        x[22050, 1] = -32768
+        wavfile.write(self.src, self.rate, x)
+        result = waveform(self.src, 100, 0.25, 0.75)
+        self.assertEqual(result["peaks"], [0] * 50 + [1] + [0] * 49)
+        self.assertEqual(result["rate"], self.rate)
+        for bad in (
+            (1, 0, 1),
+            (20480, 0, 1),
+            (128, -1, 0.5),
+            (128, 0.5, 0.2),
+            (128, 0, 1.2),
+            (128, float("nan"), 1),
+        ):
+            with self.assertRaises(ValueError):
+                waveform(self.src, *bad)
+
     def test_selection_fades_and_format(self):
         original = self.src.read_bytes()
         info = render(

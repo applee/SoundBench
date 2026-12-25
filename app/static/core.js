@@ -3,6 +3,11 @@ const $ = (id) => document.getElementById(id),
   panel = $('modal'),
   body = $('body');
 const shapes = {
+  video: 'M3 5h12v14H3zM15 10l6-4v12l-6-4z',
+  sliders: 'M3 6h5m4 0h9M8 4h4v4H8zM3 13h11m4 0h3M14 11h4v4h-4zM3 20h3m4 0h11M6 18h4v4H6z',
+  music:
+    'M10 18V6l10-3v12M10 9l10-3M10 18a3.5 2.5 0 1 1-7 0 3.5 2.5 0 1 1 7 0M20 15a3.5 2.5 0 1 1-7 0 3.5 2.5 0 1 1 7 0',
+  pack: 'M3 7 12 3 21 7 12 11z M3 7v10l9 4 9-4V7 M12 11v10 M7.5 5l9 4',
   timeline: 'M3 5h18M3 19h18M6 10v4m4-6v8m4-6v4m4-5v6',
   left: 'm15 6-6 6 6 6',
   save: 'M4 4h13l3 3v13H4zM8 4v6h8V4M8 20v-6h8v6',
@@ -140,7 +145,12 @@ async function api(key, data, raw = false) {
       : {
           method: 'POST',
           headers: {
-            'Content-Type': data instanceof Blob ? 'audio/wav' : 'application/json',
+            'Content-Type':
+              data instanceof Blob
+                ? data.type === 'application/octet-stream'
+                  ? 'application/octet-stream'
+                  : 'audio/wav'
+                : 'application/json',
             'X-SoundBench': '1',
           },
           body: data instanceof Blob ? data : JSON.stringify(data),

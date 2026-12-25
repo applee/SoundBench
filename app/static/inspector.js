@@ -27,6 +27,14 @@ function drawDetails() {
   $('record').hidden = !it;
   document.querySelectorAll('.editor button,.editor input').forEach((b) => (b.disabled = !it));
   $('reuse').hidden = !it?.prompt;
+  $('openMix').querySelector('span').textContent = it?.selected
+    ? '已选版'
+    : it?.mix_count
+      ? '版本 · ' + it.mix_count
+      : it?.layered
+        ? '分层编辑'
+        : '合成台';
+  $('openMix').classList.toggle('hasRecipe', !!(it?.selected || it?.layered));
   $('eventCount').textContent = it?.events?.length || '';
 }
 
@@ -68,6 +76,7 @@ function production(it) {
     content += `<h3>来源</h3><p class="paragraph">${esc(it.type === 'baseline' ? '基准录音，未使用生成提示词。' : '导入的 WAV 暂无原料关联。')}</p>`;
   }
   content += relationList(it.sources, '使用的原料') + relationList(it.outputs, '引用这条声音的成品与候选');
+  if (it.mix_uses?.length) content += relationList(it.mix_uses, '引用这条原声的合成');
   if (it.refs?.length)
     content += `<h3>制作记录与配方</h3><div class="paths">${it.refs
       .map((r, n) =>

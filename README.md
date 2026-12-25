@@ -6,7 +6,7 @@
 
 SoundBench is a local audio workbench for game developers. Search by prompt, seed, file or gameplay cue, audition a mix and its sources, and reuse one immutable recording in multiple projects. The core runs without a model or cloud account. The current interface is in Chinese.
 
-## v0.1
+## v0.2
 
 - **素材库**　项目、分组、角色、动作、标签、收藏、授权备注和跨项目引用。检索中英文提示词、种子、批次、素材 ID、SHA-256 和路径。
 - **制作记录**　成品能反查原料，原料能列出引用它的成品。按相同的原文与实际输入归组，保留批次、变体和已知模型修订。
@@ -15,7 +15,11 @@ SoundBench is a local audio workbench for game developers. Search by prompt, see
 - **可选生成**　Apple 芯片 Mac 上可沿用本地 Stable Audio 3 Medium 和离线中英转换。关闭网页后任务继续运行。服务重启会保留已完成的候选，并标明中断状态。
 - **本机优先**　浏览器、命令行和本地 HTTP API 共用同一工作区。JSON 和 WAV 可独立备份，SQLite 索引可重建。
 
-当前支持音效工作流。时间点反查读取事件清单。多轨合成、视频同步播放、长曲制作、语音和模型切换留待后续版本。
+- **分层合成和选版**　将原声切片、合成音色和拟音母线组成新版本，按项目保存、独听、对比和选用。
+- **视频复听**　载入视频和外部音轨，逐帧定位、盲听、标注，跳回对应的事件和合成配方。
+- **批量交付**　预检路径和实际 WAV 摘要，生成全量或增量包。输出始终留在本地工作区。
+
+从 v0.1 升级时先停服务并按[迁移指南](docs/migration.md)备份。沿用原工作区，无需重新导入。
 
 ## 启动
 
@@ -63,6 +67,7 @@ printf '%s\n' "$DATA" > .soundbench-data
 
 ## 深入使用
 
+- [合成、视频复听和交付](docs/production.md) 包括配方、版本审核、片段和增量包。
 - [CLI 和 HTTP API](docs/cli.md) 包括登记外部混音结果、反查和按项目交付。
 - [工作区与迁移](docs/migration.md) 包括只读预检、原料映射、备份、恢复和重建索引。
 - [本地模型与来源](docs/models.md) 包括可选的 Stable Audio 与 OPUS-MT 目录结构。

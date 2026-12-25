@@ -1319,6 +1319,58 @@ aside,
   flex-shrink: 0;
   padding: 11px var(--pad) 16px;
 }
+.studioAction.plain {
+  font-size: 12px;
+  min-height: 26px;
+  gap: 5px;
+  padding: 0 7px;
+}
+.studioAction.hasRecipe {
+  color: var(--hot);
+  background: #39291f;
+}
+.contextLine .studioAction svg {
+  width: 15px;
+  height: 15px;
+}
+@media (max-width: 1150px) {
+  .contextLine .studioAction svg {
+    display: none;
+  }
+}
+@media (min-width: 851px) and (max-width: 1430px) {
+  .head nav {
+    position: static;
+    transform: none;
+    margin-left: auto;
+    gap: 1px;
+  }
+  .head nav button {
+    padding-inline: 9px;
+  }
+  .tools .engine {
+    display: none;
+  }
+}
+@media (max-width: 985px) {
+  .head nav button svg {
+    display: none;
+  }
+  .head nav button {
+    padding-inline: 6px;
+  }
+}
+@media (max-width: 615px) {
+  .contextLine #trail {
+    max-width: 25vw;
+  }
+  .contextLine .studioAction {
+    padding: 0 3px;
+  }
+  .contextLine #kindBadge {
+    display: none;
+  }
+}
 .contextLine {
   gap: 9px;
   min-width: 0;

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import struct
 import subprocess
 import sys
 import time
@@ -97,9 +98,96 @@ def options(args, *keys):
     return {key: getattr(args, key) for key in keys if getattr(args, key) is not None}
 
 
+def local_file(name):
+    return Path(os.environ.get("SB_CALLER", ".")) / Path(name).expanduser()
+
+
+def attach_review(args):
+    video = local_file(args.video)
+    if not video.is_file() or video.suffix.lower() not in (".mp4", ".webm"):
+        raise ValueError("需要本地 MP4 或 WebM 视频")
+    files = [video]
+    tracks = []
+    for spec in args.track:
+        label, sep, path = spec.partition("=")
+        wav = local_file(path)
+        if not sep or not wav.is_file():
+            raise ValueError("请用 --track 名称=路径.wav")
+        files.append(wav)
+        tracks.append(dict(label=label, size=wav.stat().st_size))
+    desc = dict(
+        project=args.project,
+        clip=args.clip,
+        title=args.title,
+        ext=video.suffix[1:].lower(),
+        fps=args.fps,
+        video_size=video.stat().st_size,
+        tracks=tracks,
+    )
+    header = json.dumps(desc, ensure_ascii=False, allow_nan=False).encode()
+
+    def parts():
+        yield struct.pack(">I", len(header)) + header
+        for path in files:
+            with path.open("rb") as f:
+                while block := f.read(1024 * 1024):
+                    yield block
+
+    headers = {
+        "X-SoundBench": "1",
+        "Content-Type": "application/octet-stream",
+        "X-SoundBench-Instance": IDENTITY,
+        "Content-Length": str(4 + len(header) + sum(p.stat().st_size for p in files)),
+    }
+    try:
+        with http.open(
+            Request(URL + "reviews", data=parts(), headers=headers), timeout=300
+        ) as response:
+            return json.load(response)
+    except HTTPError as exc:
+        raise ValueError(json.load(exc).get("error", "导入失败")) from exc
+
+
 def run(args):
     cmd = args.cmd
     connect()
+    if cmd in ("mix", "mixes", "select"):
+        context = options(args, "id", "project")
+        if cmd == "mixes":
+            suffix = "/" + ident(args.version) if args.version else ""
+            return request(
+                "mixes/" + ident(args.id) + suffix + "?" + urlencode(options(args, "project"))
+            )
+        if cmd == "mix":
+            recipe = json.loads(local_file(args.recipe).read_text("utf8"))
+            return request("mix", dict(**context, recipe=recipe, note=args.note, parent=args.parent))
+        original = args.version == "original"
+        if original and args.reject:
+            raise ValueError("不能退回原声")
+        return request(
+            "mix/select",
+            dict(
+                **context,
+                version="" if original else ident(args.version),
+                note=args.note,
+                status="original" if original else "rejected" if args.reject else "approved",
+            ),
+        )
+    if cmd == "deliver":
+        manifest = json.loads(local_file(args.manifest).read_text("utf8"))
+        if not isinstance(manifest, dict) or set(manifest) - {"items", "project", "changed_only"}:
+            raise ValueError("交付清单只接受项目、交付项与差量选项")
+        return request(
+            "deliver", {**manifest, "apply": bool(args.apply), "token": args.apply}, timeout=600
+        )
+    if cmd in ("deliveries", "reviews"):
+        return request(cmd + "?" + urlencode(options(args, "project")))
+    if cmd == "review-import":
+        return attach_review(args)
+    if cmd == "review":
+        return request("reviews/" + ident(args.id))
+    if cmd == "review-note":
+        return request("reviews/note", options(args, "id", "track", "text", "status", "time"))
     if cmd == "import":
         path = Path(os.environ.get("SB_CALLER", ".")) / Path(args.wav).expanduser()
         if not path.is_file() or path.suffix.lower() != ".wav":
@@ -332,6 +420,43 @@ def parser():
     export.add_argument("--gain-db", type=float, help="增益（dB）")
     export.add_argument("--channels", type=int, choices=(1, 2), help="声道数")
     export.add_argument("--rate", type=int, choices=(44100, 48000), help="采样率（Hz）")
+    for action, desc in (
+        ("mix", "从 JSON 保存合成候选"),
+        ("mixes", "查看合成版本与配方"),
+        ("select", "批准、退回或恢复原声"),
+    ):
+        tool = commands.add_parser(action, help=desc)
+        tool.add_argument("id")
+        tool.add_argument("--project")
+        if action == "mix":
+            tool.add_argument("recipe")
+            tool.add_argument("--parent", default="")
+        if action == "mixes":
+            tool.add_argument("--version")
+        if action == "select":
+            tool.add_argument("version", help="版本 ID 或 original")
+            tool.add_argument("--reject", action="store_true")
+        if action != "mixes":
+            tool.add_argument("--note", default="")
+    delivery = commands.add_parser("deliver", help="批量交付预检，--apply 加预检 token 生成交付目录")
+    delivery.add_argument("manifest")
+    delivery.add_argument("--apply")
+    commands.add_parser("deliveries", help="列出项目交付记录").add_argument("--project", default="")
+    commands.add_parser("reviews", help="列出复听片段").add_argument("--project")
+    review = commands.add_parser("review-import", help="导入视频与可选的复听轨道")
+    review.add_argument("clip")
+    review.add_argument("video")
+    review.add_argument("--project", default="")
+    review.add_argument("--title")
+    review.add_argument("--fps", type=float, default=30)
+    review.add_argument("--track", action="append", default=[], help="名称=文件.wav，可重复")
+    commands.add_parser("review", help="读取片段和时间点意见").add_argument("id")
+    comment = commands.add_parser("review-note", help="记录某一秒的意见与状态")
+    comment.add_argument("id")
+    comment.add_argument("--time", type=float, required=True)
+    comment.add_argument("--text", default="")
+    comment.add_argument("--track", type=int, default=-1)
+    comment.add_argument("--status", choices=("note", "approved", "revise", "pending"), default="note")
     return p
 
 

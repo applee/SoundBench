@@ -17,7 +17,7 @@
     <header>
       <div class="wrap head">
         <div class="brand">
-          <img src="/icon.svg" width="34" height="34" alt="" />SoundBench <small>v0.1</small>
+          <img src="/icon.svg" width="34" height="34" alt="" />SoundBench <small>v0.2</small>
         </div>
         <span class="divider"></span>
         <button id="projects" class="projectBtn" title="切换或新建项目">
@@ -26,6 +26,7 @@
         <nav aria-label="工作模式">
           <button id="libraryMode" class="active"><i data-i="library"></i>素材库</button>
           <button id="cueMode"><i data-i="timeline"></i>事件反查</button>
+          <button id="reviewMode"><i data-i="video"></i>视频复听</button>
           <button id="createMode"><i data-i="magic"></i>生成音效</button>
         </nav>
         <div class="tools">
@@ -225,6 +226,12 @@
             <button class="plain small" id="previousAsset" hidden><i data-i="left"></i>返回</button>
             <span id="kindBadge"></span><span id="trail"></span>
             <div class="spacer"></div>
+            <button class="plain small studioAction" id="openMix">
+              <i data-i="sliders"></i><span>合成台</span>
+            </button>
+            <button class="plain small studioAction" id="openPack">
+              <i data-i="pack"></i><span>批量交付</span>
+            </button>
             <button id="more" class="icon" title="素材操作"><i data-i="more"></i></button>
           </div>
           <div class="editorHead">

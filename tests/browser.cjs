@@ -132,6 +132,44 @@ async function test() {
     await titled('落石 · 成品');
     await $('#eventTab').click();
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await $('#openMix').click();
+    await $('#addLayer').click();
+    await $('[data-instrument="body"]').click();
+    await page.waitForFunction(() => document.querySelectorAll('.layerRow').length === 2);
+    await $('#layerGain').fill('-8');
+    await $('#layerGain').press('Tab');
+    await $('#mixPlay').click();
+    await page.waitForFunction(() => document.getElementById('mixPlay')?.dataset.playing === 'true');
+    await $('#mixNote').fill('second hit');
+    await $('#saveVersion').click();
+    await $('#approveVersion').click();
+    await page.waitForFunction(() => document.querySelector('[data-chosen="yes"]')?.dataset.v?.length === 20);
+    await page.waitForFunction(() => document.querySelector('[data-chosen="yes"]'));
+    await page.reload();
+    await page.waitForFunction(() => document.querySelectorAll('.layerRow').length === 2);
+    assert.match(await $('#versions').textContent(), /second hit/);
+    await $('#goPack').click();
+    await $('#checkPack').click();
+    await $('#commitPack').click();
+    await $('#packDone').waitFor();
+    assert.match(await $('#packDone').textContent(), /已交付/);
+    await $('#navReview').click();
+    await $('#addReel').click();
+    await $('#videoFile').setInputFiles({
+      name: 'mock.mp4',
+      mimeType: 'video/mp4',
+      buffer: Buffer.from('000000186674797069736f6d', 'hex'),
+    });
+    await $('#reelKey').fill('s09');
+    await $('#trackFiles').setInputFiles(path.join(data, 'tone.wav'));
+    await $('#uploadReel').click();
+    await page.waitForSelector('[data-hit]');
+    await $('#opinion').fill('more tail');
+    await $('#reviseReel').click();
+    await page.waitForFunction(() => document.querySelector('#opinions')?.textContent.includes('more tail'));
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     assert.deepEqual(errors, []);
     console.log(
       'Browser tests passed. Independent projects, search, lineage, events, A/B, edits, export, WAV import and mobile layout.'

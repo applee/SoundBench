@@ -62,9 +62,16 @@ def _header(f):
     raise ValueError("没有找到有效的 WAV 音频数据")
 
 
-def _read(path: Path):
+def _read(path: Path, start=0, end=None):
     with Path(path).open("rb") as f:
         kind, bits, rate, channels, frames = _header(f)
+        if end is None:
+            end = frames / rate
+        if not 0 <= start < end <= frames / rate or round(end * rate) <= round(start * rate):
+            raise ValueError("波形区间无效")
+        first = round(start * rate)
+        f.seek(first * channels * (bits // 8), 1)
+        frames = round(end * rate) - first
         count = frames * channels
         if bits == 24:
             raw = np.fromfile(f, dtype="u1", count=3 * count)
@@ -88,6 +95,17 @@ def _read(path: Path):
         if kind == 1:
             x /= float(1 << (bits - 1))
         return rate, x
+
+
+def waveform(path, bins=2048, start=0, end=None):
+    """Read only the requested window, keeping the catalogue thumbnail small."""
+    if type(bins) is not int or not 16 <= bins <= 16384:
+        raise ValueError("波形分辨率无效")
+    rate, x = _read(path, start, end)
+    amp = np.abs(x).max(axis=1)
+    idx = np.arange(bins) * len(x) // bins
+    peaks = np.minimum(1, np.maximum.reduceat(amp, idx))
+    return dict(rate=rate, first=round(start * rate), frames=len(x), peaks=peaks.round(5).tolist())
 
 
 def _stats(rate, x, *, thumbnail):

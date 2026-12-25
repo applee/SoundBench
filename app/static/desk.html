@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>SoundBench · 制作</title>
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/desk.css" />
+    <script defer src="/core.js"></script>
+    <script defer src="/mix.js"></script>
+    <script defer src="/review.js"></script>
+    <script defer src="/delivery.js"></script>
+    <script defer src="/desk.js"></script>
+  </head>
+  <body class="desk">
+    <header>
+      <div class="wrap bar">
+        <a href="/" class="brand"
+          ><img src="/icon.svg" width="34" height="34" alt="" />SoundBench <small>v0.2</small></a
+        >
+        <span class="divider"></span><span id="deskProject"></span>
+        <div class="deskNav" aria-label="工作区">
+          <a id="navLibrary" href="/"><i data-i="library"></i>素材库</a>
+          <a id="navMix" href="/mix"><i data-i="sliders"></i>合成台</a>
+          <a id="navReview" href="/review"><i data-i="video"></i>视频复听</a>
+          <a id="navDelivery" href="/delivery"><i data-i="pack"></i>批量交付</a>
+        </div>
+        <div class="spacer"></div>
+        <a id="backLibrary" href="/" class="linkBack"><i data-i="left"></i>返回素材库</a>
+      </div>
+    </header>
+    <div id="work" class="wrap"><div class="card hint loading">正在读取项目…</div></div>
+    <dialog id="modal">
+      <div class="modalHeading">
+        <h2 id="modalTitle"></h2>
+        <button id="close" class="icon" title="关闭"><i data-i="close"></i></button>
+      </div>
+      <div id="body"></div>
+    </dialog>
+    <div role="status" id="toast" hidden></div>
+  </body>
+</html>

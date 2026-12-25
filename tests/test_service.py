@@ -75,6 +75,56 @@ class ServiceTests(WorkspaceTest):
             self.assertEqual(r.status, status, msg=raw[:140])
             return json.loads(raw) if "json" in r.getheader("Content-Type", "") else raw
 
+    def test_production_commands_and_range_playback(self):
+        asset = self.add("Floor", "A")["id"]
+        mix = self.base / "mix.json"
+        mix.write_text(json.dumps({"layers": [{"id": asset}, {"kind": "body", "freq": 130}]}))
+        version = self.cli("mix", asset, "mix.json", "--project", "A", "--note", "v1")
+        v = version["version"]
+        self.assertEqual(self.cli("mixes", asset, "--project", "A")["versions"][0]["version"], v)
+        approved = self.cli("select", asset, v, "--project", "A")
+        self.assertEqual(approved["selected"], v)
+        export = {"project": "A", "items": [{"id": asset, "target": "steps/floor.wav"}]}
+        (self.base / "pack.json").write_text(json.dumps(export))
+        plan = self.cli("deliver", "pack.json")
+        result = self.cli("deliver", "pack.json", "--apply", plan["token"])
+        self.assertEqual(
+            hashlib.sha256((Path(result["path"]) / "audio/steps/floor.wav").read_bytes()).hexdigest(),
+            version["sha256"],
+        )
+        self.assertEqual(self.cli("deliveries", "--project", "A")[0]["id"], result["id"])
+        data = bytes.fromhex("00000018") + b"ftypisom" + bytes(64)
+        (self.base / "clip.mp4").write_bytes(data)
+        clip = self.cli(
+            "review-import",
+            "sample",
+            "clip.mp4",
+            "--project",
+            "A",
+            "--track",
+            "test=tone.wav",
+            "--fps",
+            "60",
+        )
+        uid = clip["id"]
+        self.assertEqual(self.cli("reviews")[0]["id"], uid)
+        self.assertEqual(self.cli("review", uid)["clip"], "sample")
+        self.assertEqual(
+            self.cli("review-note", uid, "--track", "0", "--time", ".03", "--text", "raise")[
+                "note_count"
+            ],
+            1,
+        )
+        with contextlib.closing(http.client.HTTPConnection("127.0.0.1", self.port)) as conn:
+            conn.request("GET", "/api/reviews/" + uid + "/video", headers={"Range": "bytes=0-11"})
+            r = conn.getresponse()
+            self.assertEqual(r.status, 206)
+            self.assertEqual(r.getheader("Content-Range"), "bytes 0-11/76")
+            self.assertEqual(r.read(), data[:12])
+        self.get("reviews/" + uid + "/video", status=416, headers={"Range": "bytes=80-"})
+        self.get("reviews/" + uid + "/bad", status=400)
+        self.assertEqual(self.get("mixes/" + asset + "/" + v + "/wave?project=A")[:4], b"RIFF")
+
     def test_isolated_offline_pipeline(self):
         self.command("service", "start")
         status = self.get("summary")

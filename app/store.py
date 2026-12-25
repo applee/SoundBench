@@ -13,6 +13,7 @@ from time import time_ns
 
 from . import dsp
 from .catalog import Catalog, prompt_id
+from .production import Production
 from .projects import Projects
 from .records import (
     BASE,
@@ -35,6 +36,7 @@ from .records import (
     validate_record,
     write_json,
 )
+from .reviews import Reviews
 
 
 class Studio:
@@ -72,6 +74,8 @@ class Studio:
         self._load_jobs()
         self.index = Catalog(self.root)
         self.index.sync(self._records())
+        self.production = Production(self)
+        self.reviews = Reviews(self)
 
     @property
     def projects(self):
@@ -203,6 +207,7 @@ class Studio:
                 ]
                 history = history[:6]
             return dict(
+                review_count=len(self.reviews.reels),
                 job_count=len(self.jobs),
                 history_count=len(self.history),
                 clips=self.clip_titles,
@@ -379,6 +384,10 @@ class Studio:
                 for p in item["parents"]
             ]
             item["outputs"] = [self._link(self.items[k]) for k in self.index.references(item_id)]
+            item.update(
+                self.production.info(item_id, project),
+                mix_uses=self.production.references(item_id, project),
+            )
             return item
 
     def evidence(self, item_id, index):
@@ -419,6 +428,7 @@ class Studio:
                     event_count=len(info.get("events", [])),
                     bed_count=len(info.get("beds", [])),
                 )
+                row.update(self.production.info(asset, project))
                 if params.get("clip"):
                     clip = params["clip"].casefold()
                     hits = [e["time"] for e in info.get("events", []) if e["clip"].casefold() == clip]
