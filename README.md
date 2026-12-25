@@ -4,9 +4,17 @@
 
 听到一声撞击，可以从游戏事件找到成品、试听它用到的原料、查看录入的制作配方，再用原提示词和种子试制新声音。多个项目可共用一个 WAV，各自保存剪辑、分组、标签和用途。
 
-SoundBench is a local audio workbench for game developers. Search by prompt, seed, file or gameplay cue, audition a mix and its sources, and reuse one immutable recording in multiple projects. The core runs without a model or cloud account. On Apple silicon you can also generate sound effects, instrumental music, Mandarin character dialogue and narration locally. Design original voices or reuse authorized samples, then record a script and select takes by line ID. The current interface is in Chinese.
+SoundBench is a local audio workbench for game developers. Search by prompt, seed, file or gameplay cue, audition a mix and its sources, and reuse one immutable recording in multiple projects. The core runs without a model or cloud account. On Apple silicon you can also generate sound effects, instrumental music, Mandarin character dialogue and narration locally. Design original voices or reuse authorized samples, then record a script and select takes by line ID. Direct each phrase, compare acting guides against the original voice, and audition level-matched takes in random order. The current interface is in Chinese.
 
-## v0.7
+## v0.8
+
+- **[声线保护](docs/voice.md#声线保护)**　在自然表演、均衡表演、声线优先之间切换，分别控制原始样声和排练录音对音色的影响。
+- **[排练预检](docs/voice.md#排练预检)**　用原始样声和同项目其他角色检查排练，及早发现高喊时的声线偏移。
+- **[分句表演](docs/voice.md#分句表演)**　为同一句对白的不同部分选择表演、停顿和重音，按角色版本保存预设。字幕保留原文。
+- **[智能候选](docs/voice.md#智能候选)**　自选开启。先录两版，遇到声线或声音异常提示再补两版，批量预检显示最大数量。
+- **[盲听选版](docs/voice.md#盲听选版)**　打乱候选，匹配试听音量，逐段复听，按声线、表演和咬字打分。揭晓后自行选版。
+
+## 工作台功能
 
 - **[情绪排练](docs/voice.md#情绪排练)**　让固定角色先试演一句，试听满意后用同一段表演录制多条台词。随时可以切回原声。
 - **[多音字与读法](docs/voice.md#多音字与读法)**　同一个字在一句里可以分开选音。预览送入模型的文字，交付字幕保留原文。
@@ -28,9 +36,9 @@ SoundBench is a local audio workbench for game developers. Search by prompt, see
 - **批量交付**　预检路径和实际 WAV 摘要，生成全量或增量包。输出始终留在本地工作区。
 - **配乐台**　按实际波形标记循环区、校准节拍网格、试听跨接点，叠加项目音效检查听感。将前奏、循环和尾奏分开导出，附采样帧数和来源清单。
 
-v0.7 支持音效、循环配乐、纯器乐主题曲、中文角色台词和旁白。生成在本机运行，未接入歌词演唱或云端推理。仓库不含模型权重或真人声音。请确认有权使用样声及文本，备份中的样声和授权记录需妥善保管。
+v0.8 支持音效、循环配乐、纯器乐主题曲、中文角色台词和旁白。生成在本机运行，未接入歌词演唱或云端推理。仓库不含模型权重或真人声音。请确认有权使用样声及文本，备份中的样声和授权记录需妥善保管。
 
-从 v0.1 到 v0.6 的任一版本升级时先停服务并按[迁移指南](docs/migration.md)备份。沿用原工作区和模型目录，无需重新导入。模型库独立于工作区备份，请另行保留。
+从 v0.1 到 v0.7 的任一版本升级时先停服务并按[迁移指南](docs/migration.md)备份。沿用原工作区和模型目录，无需重新导入。模型库独立于工作区备份，请另行保留。
 
 ## 启动
 

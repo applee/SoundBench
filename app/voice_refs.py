@@ -22,6 +22,8 @@ ROOT = "voice-references"
 # appended to the user's text or sent as a Base model instruction.
 REHEARSALS = {
     "激昂": "杀！杀！杀！冲啊！杀啊！弟兄们，快跟我上啊！",
+    "蓄力怒喝": "来啊！还有谁？还有谁敢与我一战！来！接我一刀！",
+    "震声军令": "不许退！听见没有？顶住！顶住啊！众将士，随我杀！",
     "紧迫": "箭来了！快，快，快！快举盾！敌人在山上！",
     "愤怒": "大胆！你敢再说一遍？给我拿下！来人！",
     "轻声": "嘘，小点声。不要惊动他们，跟我走，快。",
@@ -186,6 +188,19 @@ def performance_link(row, profile):
 
 def acting(db, project, profile, data):
     """Accept a project-owned ID or one unambiguous emotion. Never accept a client snapshot."""
+    if "beats" in data:
+        beats = data["beats"]
+        if not isinstance(beats, list) or not 1 <= len(beats) <= 8 or "performance" in data:
+            raise ValueError("请提供 1–8 段独立的分句表演")
+        pinned = []
+        for beat in beats:
+            if not isinstance(beat, dict):
+                raise ValueError("分句须为对象")
+            if "performance" in beat:
+                row, _ = _sample(db, project, ident(beat["performance"]))
+                beat = dict(beat, performance=performance_link(row, profile))
+            pinned.append(beat)
+        return dict(data, beats=pinned)
     uid = data.get("performance")
     emotion = data.get("emotion", "随样声")
     if "performance" not in data:
@@ -206,17 +221,26 @@ def acting(db, project, profile, data):
     return dict(data, performance=link, emotion=link["emotion"])
 
 
-def for_render(root, meta):
-    """Always check the original before using a derived performance."""
+def render_sources(root, meta):
+    """Resolve an immutable original and all named guides inside the same project."""
+    from .acting import guides
+
     profile = meta["profile"]
     original = resolve(root, profile)
-    ref = meta.get("performance")
-    if ref is None:
-        return original
-    row, path = _source(root, profile["project_id"], ref["id"])
-    if performance_link(row, profile) != ref or row["emotion"] != meta["emotion"]:
-        raise ValueError("表演样声或逐字稿已改变")
-    return path, row["prompt"]
+    sources = {}
+    for ref in guides(meta):
+        row, path = _source(root, profile["project_id"], ref["id"])
+        if performance_link(row, profile) != ref or (
+            "performance" in meta and row["emotion"] != meta["emotion"]
+        ):
+            raise ValueError("表演样声或逐字稿已改变")
+        sources[ref["id"]] = (path, row["prompt"])
+    return original, sources
+
+
+def for_render(root, meta):
+    original, sources = render_sources(root, meta)
+    return sources[meta["performance"]["id"]] if "performance" in meta else original
 
 
 def rehearse(manager, data):

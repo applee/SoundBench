@@ -238,7 +238,9 @@ def add_model_commands(commands):
 def voice_command(args):
     op = args.operation
     if op == "assess":
-        return request("voices/assess", options(args, "project", "item", "batch", "saved"), timeout=660)
+        return request(
+            "voices/assess", options(args, "project", "item", "batch", "guides", "saved"), timeout=660
+        )
     if op == "rehearse":
         return request(
             "voices/rehearse",
@@ -294,6 +296,9 @@ def voice_command(args):
                 "direction",
                 "pronunciation",
                 "performance",
+                "protection",
+                "beats",
+                "audition",
                 "pause_ms",
                 "split",
             ),
@@ -316,6 +321,17 @@ def add_line_options(cmd):
     cmd.add_argument("--emotion", help="本次情绪，默认沿用音色")
     cmd.add_argument("--pace", choices=("自然", "从容", "急促"), help="语速表演指令")
     cmd.add_argument("--direction", help="本次的补充表演指令")
+    cmd.add_argument(
+        "--protection", choices=("natural", "balanced", "identity"), help="自然表演、均衡表演或声线优先"
+    )
+    cmd.add_argument(
+        "--beats",
+        type=json.loads,
+        help="分句 JSON 数组。每段填写 text，可选 performance、protection、stress、pause_ms",
+    )
+    cmd.add_argument(
+        "--audition", action="store_true", default=None, help="先录两版，声线告警时最多再补两版"
+    )
     cmd.add_argument("--performance", help="本音色排练的表演样声 ID")
     cmd.add_argument("--pronunciation", help="本句读音，如 行#1=hang2;行#2=xing2 或 原词=同音字")
     cmd.add_argument("--split", choices=("line", "paragraph"), help="按换行或空行分段，空行仅限旁白")
@@ -335,6 +351,7 @@ def add_voice_commands(commands):
     assess = subs.add_parser("assess", help="本机对比固定声线与其他角色，保存评估报告")
     subject = assess.add_mutually_exclusive_group(required=True)
     subject.add_argument("--item", help="录音 ID")
+    subject.add_argument("--guide", dest="guides", action="append", help="排练预检，可重复指定样声 ID")
     subject.add_argument("--batch", help="完整台词批次 ID")
     assess.add_argument("--project", default="")
     assess.add_argument("--saved", action="store_true", help="仅查找已有报告")
@@ -552,6 +569,9 @@ def run(args):
                 "direction",
                 "pronunciation",
                 "performance",
+                "protection",
+                "beats",
+                "audition",
                 "scene",
                 "pause_ms",
                 "split",
@@ -705,7 +725,7 @@ def parser():
     gen.add_argument("--collection", help="项目内分组")
     gen.add_argument("--title", help="素材名称")
     gen.add_argument("--duration", type=float, help="音效 0.3–60 秒，音乐 4 秒起，最长时长见 models")
-    gen.add_argument("--count", type=int, default=1, choices=range(1, 9), help="变体数量")
+    gen.add_argument("--count", type=int, choices=range(1, 9), help="变体数量")
     gen.add_argument("--seed", type=int, help="指定起始种子，默认随机")
     gen.add_argument("--steps", type=int, help="音效或音乐推理步数，默认 8")
     gen.add_argument("--no-wait", action="store_true", help="返回任务信息，不等待生成")

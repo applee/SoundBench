@@ -1,0 +1,259 @@
+/* Dialogue direction, rehearsal checks and loudness-matched auditions. */
+.writing:has(#beatEditor:not([hidden])) #script {
+  min-height: 88px;
+  height: 90px;
+}
+.writing:has(#beatEditor:not([hidden])) .recordRow {
+  padding-top: 12px;
+}
+.writing:has(#beatEditor:not([hidden])) .timing > #referenceTiming {
+  grid-column: 1 / -1;
+}
+#director {
+  border: 1px solid #3d424a;
+  border-radius: 10px;
+  background: #1b1e23;
+  padding: 12px 14px;
+  margin-top: 10px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#director > .vLine,
+#beatEditor > .vLine,
+#blindBody > .vLine {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+#directToggle {
+  color: var(--hot);
+}
+#director label,
+#blindBody label {
+  display: block;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--label);
+}
+#director input,
+#director select,
+#director textarea,
+#blindBody select {
+  display: block;
+  min-width: 0;
+  width: 100%;
+  margin-top: 4px;
+  font-size: 13px;
+}
+#director input,
+#director select,
+#blindBody select {
+  min-height: 35px;
+  padding: 6px 9px;
+}
+#director textarea {
+  resize: vertical;
+}
+.directorModes,
+.presetRow,
+.blindRates {
+  display: grid;
+  align-items: end;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+  margin: 8px 0 0;
+}
+.directorModes:has(> [hidden]) {
+  grid-template-columns: minmax(0, 1fr);
+}
+#director .hint,
+#director small,
+#blindBody .hint,
+.guideChecks small {
+  color: var(--sub);
+  font-size: 12px;
+  line-height: 1.65;
+}
+#director summary {
+  font-size: 13px;
+}
+#beatEditor {
+  margin-top: 10px;
+}
+#cutBox,
+#directions {
+  padding: 5px 0;
+}
+#cutBox button {
+  margin-top: 6px;
+}
+.presetRow {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+#strategyNote {
+  margin: 8px 0 0;
+}
+.beatCard {
+  padding: 11px 12px 13px;
+  margin: 8px 0;
+  background: #272b31;
+  border-radius: 8px;
+  border-left: 3px solid #7acaba;
+}
+.beatCard:last-child {
+  border-left-color: var(--hot);
+}
+.beatLine {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  font-size: 15px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.beatLine b {
+  font:
+    12px ui-monospace,
+    monospace;
+  color: #a8b3c5;
+}
+.beatEnd {
+  padding-bottom: 6px;
+}
+.guideChecks {
+  display: grid;
+  gap: 5px;
+  margin-top: 10px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.guideChecks button {
+  justify-self: start;
+}
+.guideVerdict,
+.takeStrategy {
+  font-size: 12px;
+  line-height: 1.65;
+  color: #91ddc9;
+}
+.takeStrategy {
+  margin-top: 10px;
+}
+.guideVerdict.warn,
+.segmentScore.warn {
+  color: #ffc089;
+}
+.segmentScores {
+  margin: 8px 0;
+}
+.segmentScore {
+  display: flex;
+  text-align: left;
+  white-space: normal;
+  justify-content: flex-start;
+  width: 100%;
+  padding-inline: 2px;
+  min-height: 27px;
+}
+#blindSlot:not(:empty) {
+  margin-top: 10px;
+}
+.takeOptions [data-blind-line] {
+  color: #93decb;
+  min-height: 30px;
+  margin-right: 2px;
+}
+#blindDialog {
+  width: min(94vw, 640px);
+  padding: 18px 22px;
+  color: var(--fg);
+  border: 1px solid #45474e;
+  border-radius: 14px;
+  overscroll-behavior: contain;
+}
+#blindBody {
+  margin-top: 12px;
+  overflow-wrap: anywhere;
+}
+.blindPrompt {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.55;
+  white-space: pre-line;
+  margin: 12px 0 8px;
+}
+.blindClip {
+  border: 1px solid #414650;
+  border-radius: 10px;
+  background: #1b1e23;
+  padding: 12px 14px;
+  margin-block: 10px;
+}
+.blindButtons,
+.blindFooter,
+.blindAnswer {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+#blindDialog button[aria-pressed='true'] {
+  color: #181a1d;
+  background: var(--hot);
+}
+.blindButtons button {
+  min-height: 32px;
+  padding-block: 6px;
+}
+.blindRates {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.blindAnswer {
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid var(--edge);
+  color: #9adfcb;
+  font-size: 13px;
+  justify-content: space-between;
+}
+.blindFooter {
+  justify-content: flex-end;
+  position: sticky;
+  bottom: -18px;
+  padding-block: 12px;
+  background: #202227;
+}
+#blindBody .hint {
+  margin: 7px 0;
+}
+@media (max-width: 520px) {
+  #director,
+  #blindDialog,
+  .beatCard,
+  .blindClip {
+    padding: 10px;
+  }
+  .blindFooter {
+    bottom: -10px;
+  }
+  .directorModes,
+  .blindRates {
+    gap: 7px;
+  }
+  #director select,
+  #director input,
+  #blindBody select {
+    font-size: 12px;
+    padding-inline: 5px;
+  }
+}
+@media (max-width: 360px) {
+  .directorModes {
+    grid-template-columns: 1fr;
+  }
+  .blindRates {
+    gap: 4px;
+  }
+  .blindRates label {
+    font-size: 11px !important;
+  }
+}

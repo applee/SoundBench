@@ -91,7 +91,7 @@ function rehearsalInfo(lead) {
   return `种子 ${lead.seed}${lead.tail_pad_ms ? ' · 尾部补白 ' + lead.tail_pad_ms + ' ms' : ''}`;
 }
 function drawPerformance() {
-  const lead = actorPerformances().find((r) => r.id === $('performance').value);
+  const lead = !directedBeats() && actorPerformances().find((r) => r.id === $('performance').value);
   const region = $('performanceListen');
   if (region.dataset.sample === (lead?.id || '')) return;
   region.dataset.sample = lead?.id || '';
@@ -172,14 +172,27 @@ function openRehearsal() {
       if (source === bank) bank.performances.unshift(row);
       if (source !== bank || actor !== current) return;
       showPerformances($('performance').value);
+      if (directedBeats()) {
+        $('beatCards').dataset.value = '';
+        schedulePlan();
+      }
       if (!answer.isConnected || !panel.open) {
         toast('已保存表演样声 · ' + row.emotion);
         return;
       }
       answer.innerHTML = `<p><b>${esc(row.emotion)}</b> · ${row.duration.toFixed(2)} s · ${rehearsalInfo(row)}</p>
         <p>${esc(row.prompt)}</p>${referenceAudio(row.id)}
+        <div id="newGuideChecks"></div>
         <button class="soft" id="rehearsalUse">${icon('check')}用于当前台词</button>`;
+      showGuideChecks($('newGuideChecks'), [row.id]);
       click('rehearsalUse', () => {
+        if (directedBeats()) {
+          $('beatCards').dataset.value = '';
+          panel.close();
+          schedulePlan();
+          toast('排练已保存，请在要使用的分句中选择。');
+          return;
+        }
         $('performance').value = row.id;
         panel.close();
         schedulePlan();

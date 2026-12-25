@@ -4,6 +4,7 @@ import wave
 
 import numpy as np
 
+from . import acting, voice_protection
 from .dsp import MAX_SECONDS
 from .speech import RATE
 
@@ -34,6 +35,8 @@ def render(
     progress=None,
     *,
     reference=None,
+    sources=None,
+    array=np.asarray,
     design=False,
     base_probe=False,
 ):
@@ -66,11 +69,12 @@ def render(
     chunks = []
     cues = []
     frame = 0
-    gap = np.zeros(RATE * recipe["pause_ms"] // 1000, dtype=np.float32)
+    original = None
     for index, line in enumerate(recipe["segments"]):
         if progress:
             progress(index + 1)
         if index:
+            gap = np.zeros(RATE * acting.pause_after(recipe, index - 1) // 1000, dtype=np.float32)
             chunks.append(gap)
             frame += len(gap)
         # Restart the same sampler per narration cue to reduce prosody drift.
@@ -85,7 +89,22 @@ def render(
             stream=False,
         )
         try:
-            samples, tokens = _decode(generate, options)
+            synth = generate
+            setting = recipe["beats"][index] if "beats" in recipe else recipe
+            if "performance" in setting:
+                if sources is not None:
+                    guide = sources.get(setting["performance"]["id"])
+                    if not guide:
+                        raise ValueError("本段缺少已核验的表演样声")
+                    options.update(ref_audio=str(guide[0]), ref_text=guide[1])
+                elif "beats" in recipe or setting.get("protection", "natural") != "natural":
+                    raise ValueError("声线保护或分句表演缺少已核验的样声")
+                mode = acting.protection(setting)
+                if mode != "natural":
+                    if original is None:
+                        original = voice_protection.original_embedding(model, reference[0], array)
+                    synth = voice_protection.SpeakerView(model, original, mode).generate
+            samples, tokens = _decode(synth, options)
         except (RuntimeError, ValueError, TypeError, AttributeError, IndexError) as exc:
             raise ValueError(f"第 {index + 1} 段生成失败 · {exc}") from exc
         if frame + len(samples) > MAX_SECONDS * RATE:

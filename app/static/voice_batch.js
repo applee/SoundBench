@@ -12,7 +12,7 @@ const batchState = {
   done: '已完成',
 };
 const batchTemplate =
-  '编号,角色,版本,台词,类型,用途,候选数,种子,情绪,表演样声,读音\nintro_01,守夜人,1,准备出发，重新排队。,配音,登场,2,73,,,重=chong2\nstory_01,讲述者,1,东方渐白。,旁白,旁白,1,91,,,\n';
+  '编号,角色,版本,台词,类型,用途,候选数,种子,情绪,表演样声,读音,声线保护,智能候选,分句表演\nintro_01,守夜人,1,准备出发，重新排队。,配音,登场,2,73,,,重=chong2,,,\nstory_01,讲述者,1,东方渐白。,旁白,旁白,1,91,,,,,,\n';
 
 function batchRow(row, actions) {
   return `<div class="batchRow">
@@ -20,7 +20,7 @@ function batchRow(row, actions) {
     <span class="voiceN">${esc(row.line_id)}</span></div>
     <div class="batchWords"><span class="written">${esc(row.prompt)}</span>
       ${row.caption && row.caption !== row.prompt ? '<small class="readAloud">送入模型 · ' + esc(row.caption) + '</small>' : ''}
-      <small>${esc(row.scene)}${row.emotion ? ' · ' + esc(row.emotion) : ''} · ${row.count} 个候选 · 种子 ${row.seed}</small>
+      <small>${esc(row.scene)}${row.emotion ? ' · ' + esc(row.emotion) : ''}${row.beats ? ' · 分句表演' : row.protection ? ' · ' + esc(bank.protection[row.protection]) : ''}${row.audition ? ' · 智能' : ''} · ${row.count} 个候选 · 种子 ${row.seed}</small>
       ${row.error ? `<span class="error">${esc(row.error)}</span>` : ''}</div>
     ${actions}</div>`;
 }
@@ -37,7 +37,7 @@ function batchTemplateFields() {
        <button class="soft small" id="batchRead">${icon('import')}选择文件</button>
      </div>
      <textarea rows="7" spellcheck="false" id="batchScript" placeholder="粘贴 CSV、TSV 或 JSONL。支持从表格直接复制。&#10;&#10;编号,角色,台词&#10;intro_01,守夜人,风停了，走吧。"></textarea>
-     <p class="hint">必填编号、角色和台词。留空版本时使用最新音色。可加“情绪”“表演样声”“读音”列。固定声线请先排练，重名时指定样声 ID。每批最多 64 行、128 个候选，文件须为 UTF-8。</p>
+     <p class="hint">必填编号、角色和台词。留空版本时使用最新音色。固定声线可加“表演样声”“声线保护”“智能候选”列，分句表演可用 JSONL 的 beats 数组。智能候选填“是”时先录 2 版，按 4 版预留。每批最多 64 行、128 个候选，使用 UTF-8。</p>
      <button class="soft" id="batchPlan">${icon('check')}预检台词</button>
      <div id="batchCheck" role="status"></div>
      <button id="batchStart" class="primary" disabled>${icon('wave')}确认录制</button>
@@ -116,12 +116,14 @@ function bindBatchPlan(owner, started) {
     const plan = await api('voice-batches/plan', data);
     if (request !== version || !check.isConnected || !panel.open) return;
     const errors = plan.errors.concat(plan.missing);
-    check.innerHTML = `<h3>${plan.rows.length} 行匹配 · ${plan.takes} 个候选</h3>
+    check.innerHTML = `<h3>${plan.rows.length} 行匹配 · ${plan.takes} 个候选${plan.max_takes > plan.takes ? ' · 最多 ' + plan.max_takes + ' 版' : ''}</h3><div id="batchGuideChecks"></div>
       ${errors.map((error) => `<div class="error">${esc(error)}</div>`).join('')}
       ${plan.rows.map((r) => batchRow(r, `<span class="voiceN">${r.model === bank.clone.slug ? '固定声线' : '预设音色'} · ${r.segments} 段</span>`)).join('')}`;
+    showGuideChecks($('batchGuideChecks'), plan.guides || []);
     if (plan.ready) {
       planned = { ...data, token: plan.token };
-      go.textContent = '录制 ' + plan.takes + ' 个候选';
+      go.textContent =
+        '录制 ' + plan.takes + (plan.max_takes > plan.takes ? '–' + plan.max_takes : '') + ' 个候选';
       go.disabled = false;
     }
     check.scrollIntoView({ block: 'nearest' });
@@ -187,7 +189,7 @@ async function openScriptBatch(initial = '') {
   }
   function paintPlayer() {
     for (const button of rows.querySelectorAll('[data-play]')) {
-      const active = button.dataset.play === playing && !player.paused;
+      const active = button.dataset.play === playing && !player.paused && !player.src.includes('#t=');
       button.setAttribute('aria-pressed', String(active));
       button.innerHTML = icon(active ? 'pause' : 'play');
     }
@@ -239,10 +241,19 @@ async function openScriptBatch(initial = '') {
           .join('');
         return batchRow(
           r,
-          `<div class="takeOptions">${buttons}${r.ids.length === r.count ? '' : `<small>${esc(batchState[r.status])}</small>`}</div>`
+          `<div class="takeOptions">${done && r.ids.length > 1 ? '<button class="soft small" data-blind-line="' + esc(r.line_id) + '">盲听</button>' : ''}${buttons}${r.ids.length === r.count ? '' : `<small>${esc(batchState[r.status])}</small>`}</div>`
         );
       })
       .join('');
+    for (const button of rows.querySelectorAll('[data-blind-line]'))
+      button.onclick = safe(async () => {
+        const row = batch.rows.find((v) => v.line_id === button.dataset.blindLine);
+        player.pause();
+        await openBlind(row.ids, (uid) => {
+          choice.set(row.line_id, uid);
+          paintPicks();
+        });
+      });
     $('batchAssessment').replaceChildren();
     if (done && batch.rows.some((r) => bank.profiles.some((a) => a.id === r.profile && a.reference)))
       mountAssessment($('batchAssessment'), { project: owner, batch: batch.id }, rows);
@@ -262,7 +273,7 @@ async function openScriptBatch(initial = '') {
         player.pause();
         return;
       }
-      if (playing !== id) {
+      if (playing !== id || player.src.includes('#t=')) {
         player.src = '/api/audio/' + id;
         playing = id;
       }

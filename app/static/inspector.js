@@ -82,8 +82,10 @@ function production(it) {
       const s = it.speech,
         p = s.profile;
       content += `<dl>${rowValue('音色版本', p.name + ' · v' + p.version + ' · ' + (p.reference?.label || p.speaker))}${rowValue('用途', s.scene)}
-      ${p.reference ? rowValue('固定声线', p.reference.sha256.slice(0, 12)) : rowValue('情绪与语速', s.emotion + ' · ' + s.pace)}${rowValue('分段', s.segments.length + ' 段 · 段间 ' + s.pause_ms + ' ms')}
-      ${s.performance ? rowValue('情绪表演', s.emotion) + rowValue('表演样声 ID', s.performance.id, true) : ''}
+      ${p.reference ? rowValue('固定声线', p.reference.sha256.slice(0, 12)) : rowValue('情绪与语速', s.emotion + ' · ' + s.pace)}${rowValue('分段', s.segments.length + ' 段' + (s.beats ? ' · 分句表演' : s.segments.length > 1 ? ' · 段间 ' + s.pause_ms + ' ms' : ''))}
+      ${(s.beats || []).map((b, i) => rowValue('第 ' + (i + 1) + ' 段', b.text + ' · ' + directionLabel(b)) + (b.performance ? rowValue('表演样声 ID', b.performance.id, true) : '')).join('')}
+      ${s.screening ? rowValue('智能候选', '第 ' + (s.screening.index + 1) + ' 版') : ''}
+      ${s.performance ? rowValue('情绪表演', directionLabel(s)) + rowValue('表演样声 ID', s.performance.id, true) : ''}
       ${s.pronunciation ? rowValue('本句读音', s.pronunciation) : ''}
       ${s.instruct ? rowValue('表演指令', s.instruct) : ''}${it.voice_batch ? rowValue('台词编号', it.voice_batch.line_id) : ''}</dl>
       ${it.voice_batch ? `<a class="soft small" href="/voice?${esc(new URLSearchParams({ project: it.project, batch: it.voice_batch.id }))}">${icon('layers')}打开批量选版</a>` : ''}`;

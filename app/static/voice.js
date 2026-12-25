@@ -19,6 +19,9 @@ const scriptFields = [
   'script',
   'pronunciation',
   'performance',
+  'protection',
+  'autoMode',
+  'directorData',
   'scene',
   'split',
   'takeName',
@@ -164,6 +167,7 @@ function chooseActor(id, reset = true) {
   drawCast();
   updateLinks();
   renderModel();
+  resetDirector();
   displaySource();
   schedulePlan();
 }
@@ -196,6 +200,9 @@ function blankScript() {
     script: '',
     pronunciation: '',
     performance: '',
+    protection: 'natural',
+    autoMode: 'manual',
+    directorData: '',
     takeName: '',
     direction: '',
     groupName: '',
@@ -457,11 +464,7 @@ function lineData() {
     split: narration() ? $('split').value : 'line',
     pause_ms: $('pauseMs').valueAsNumber,
     pace: actor?.reference ? '自然' : $('pace').value,
-    ...(actor?.reference
-      ? $('performance').value
-        ? { performance: $('performance').value }
-        : {}
-      : { emotion: $('emotion').value.trim() || actor?.emotion }),
+    ...(actor?.reference ? directorData() : { emotion: $('emotion').value.trim() || actor?.emotion }),
   };
   return data;
 }
@@ -483,6 +486,7 @@ function schedulePlan() {
   $('scriptIssue').hidden = true;
   $('plan').replaceChildren();
   drawReadings();
+  drawDirector();
   drawPerformance();
   $('spokenPreview').textContent = '';
   $('actualDirection').textContent = '';
@@ -499,11 +503,14 @@ function schedulePlan() {
       const s = ready.speech;
       $('actualDirection').textContent = s.instruct
         ? '实际指令 · ' + s.instruct
-        : s.performance
-          ? '表演样声 · ' + s.performance.label + ' · ' + s.performance.id
-          : '固定样声 · ' + actor.reference.label;
+        : s.beats
+          ? s.beats.map((b, i) => i + 1 + ' · ' + directionLabel(b)).join(' / ')
+          : s.performance
+            ? '表演样声 · ' + s.performance.label + ' · ' + s.performance.id
+            : '固定样声 · ' + actor.reference.label;
       $('spokenPreview').textContent = '送入模型 · ' + ready.caption;
-      $('splitHint').textContent = `${s.segments.length} 段 · ${byParagraph ? '段内连读' : '换行分段'}`;
+      $('splitHint').textContent =
+        `${s.segments.length} 段 · ${s.beats ? '分句表演' : byParagraph ? '段内连读' : '换行分段'}`;
       $('plan').innerHTML = s.segments
         .map(
           (cue, i) => `<div class="cue"><span class="voiceN">${pad(i + 1)}</span>
@@ -523,6 +530,9 @@ for (const id of [
   'script',
   'pronunciation',
   'performance',
+  'protection',
+  'autoMode',
+  'directorData',
   'scene',
   'split',
   'emotion',
@@ -634,7 +644,7 @@ click('synthesize', async () => {
   }
 });
 document.addEventListener('keydown', (e) => {
-  if (!panel.open && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+  if (!panel.open && !$('blindDialog').open && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
     e.preventDefault();
     $('synthesize').click();
   }

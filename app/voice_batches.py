@@ -10,7 +10,7 @@ import unicodedata
 from collections import defaultdict
 from zipfile import ZipFile
 
-from . import models, speech, speech_output, voice_refs
+from . import acting, audition, models, speech, speech_output, voice_refs
 from .production import as_record, fingerprint, folder, publish, seal, subdirs, unseal
 from .records import category, digest, ident, key, numeric, safe_path, text
 
@@ -35,6 +35,9 @@ ALIASES = {
     "读音": "pronunciation",
     "表演样声": "performance",
     "分段": "split",
+    "分句表演": "beats",
+    "声线保护": "protection",
+    "智能候选": "audition",
 }
 ALLOWED = set(ALIASES.values()) | {"profile"}
 DEVICES = {"aux", "prn", "con", "nul", *(f"{name}{n}" for name in ("com", "lpt") for n in range(1, 10))}
@@ -50,6 +53,15 @@ def _fields(pairs):
     return {k: v for k, v in record.items() if v != ""}
 
 
+def _unique(pairs):
+    obj = {}
+    for k, v in pairs:
+        if k in obj:
+            raise ValueError("重复字段 · " + k[:50])
+        obj[k] = v
+    return obj
+
+
 def parse(script):
     if not isinstance(script, str) or not script.strip() or len(script.encode("utf8")) > 256 * 1024:
         raise ValueError("请提供 UTF-8 台词表，最多 256 KiB")
@@ -58,10 +70,10 @@ def parse(script):
         for line in script.splitlines():
             if line.strip():
                 try:
-                    obj = json.loads(line, object_pairs_hook=_fields)
+                    obj = json.loads(line, object_pairs_hook=_unique)
                     if not isinstance(obj, dict):
                         raise ValueError("每行须是一个 JSON 对象")
-                    yield obj
+                    yield _fields(obj.items())
                 except (ValueError, RecursionError) as exc:
                     yield str(exc)[:130]
         return
@@ -136,6 +148,17 @@ def _line(row, project, cast, seen, checked, db):
     if task in ("配音", "角色配音", "对白"):
         task = "voice"
     args = {k: v for k, v in row.items() if k in speech.LINE_FIELDS}
+    if isinstance(args.get("beats"), str):
+        try:
+            args["beats"] = json.loads(args["beats"], object_pairs_hook=_unique)
+        except (RecursionError, ValueError) as exc:
+            raise ValueError("请用 JSON 数组填写分句表演") from exc
+    if "protection" in args:
+        from .acting import PROTECTION
+
+        args["protection"] = {v: k for k, v in PROTECTION.items()}.get(
+            args["protection"], args["protection"]
+        )
     if "pause_ms" in args:
         args["pause_ms"] = _integer(args["pause_ms"], 0, 3000, "段间停顿")
     args.update(project=project, task=task, profile=actor["id"])
@@ -146,7 +169,13 @@ def _line(row, project, cast, seen, checked, db):
     seed = (
         _integer(row["seed"], 0, 2**32 - 1, "种子") if "seed" in row else int(fingerprint(code)[:8], 16)
     )
-    count = _integer(row.get("count", 1), 1, 4, "候选数")
+    if isinstance(args.get("audition"), str):
+        values = {"是": True, "否": False, "true": True, "false": False, "1": True, "0": False}
+        if args["audition"].lower() not in values:
+            raise ValueError("智能候选请填是或否")
+        args["audition"] = values[args["audition"].lower()]
+    count = _integer(row.get("count", 2 if args.get("audition") else 1), 1, 4, "候选数")
+    automatic = audition.requested(dict(args, count=count), spec["speech"])
     slug = models.VOICE_CLONE.slug if actor.get("reference") else models.SPEECH.slug
     return dict(
         line_id=code,
@@ -164,10 +193,15 @@ def _line(row, project, cast, seen, checked, db):
             if "performance" in args
             else {}
         ),
-        **{k: spec["speech"][k] for k in ("pronunciation",) if k in spec["speech"]},
+        **{
+            k: spec["speech"][k]
+            for k in ("pronunciation", "protection", "beats")
+            if k in spec["speech"]
+        },
         scene=spec["speech"]["scene"],
         task=task,
         count=count,
+        **(dict(audition=True, cast=fingerprint(audition.freeze(cast, actor))) if automatic else {}),
         seed=seed,
         model=slug,
         segments=len(spec["speech"]["segments"]),
@@ -201,7 +235,12 @@ def _compile(db, data):
     takes = sum(r["count"] for r in rows)
     if not rows and not errors:
         errors.append("没有待生成的台词")
-    if takes > MAX_TAKES:
+    maximum = sum(4 if r.get("audition") else r["count"] for r in rows)
+    guides = sorted(
+        {g["id"] for r in rows for g in acting.guides({"beats": r.get("beats", [])})}
+        | {r["performance"] for r in rows if r.get("performance")}
+    )
+    if maximum > MAX_TAKES:
         errors.append(f"每批最多 {MAX_TAKES} 条录音")
     missing = [
         info["name"] + " · " + info["reason"] for info in engines.values() if not info["available"]
@@ -214,6 +253,8 @@ def _compile(db, data):
             project=project,
             rows=rows,
             takes=takes,
+            guides=guides,
+            max_takes=maximum,
             errors=errors,
             missing=missing,
             ready=ready,
@@ -287,12 +328,21 @@ def _summary(jobs, details=True):
         pending = {j["id"]: j for j in chain}
         ids = []
         cur = original
+        total = original["count"]
         while True:
             meta = cur["voice_batch"]
+            if "audition" in original:
+                config = original["audition"]
+                if cur.get("audition") != dict(config, offset=len(ids)) or total not in (2, 4):
+                    raise ValueError("智能候选补录信息不符")
+                if cur["count"] + len(ids) == 4:
+                    total = 4
+            elif "audition" in cur:
+                raise ValueError("补录不能更改候选模式")
             if (
                 meta["offset"] != len(ids)
                 or cur["done"] != len(cur["ids"])
-                or cur["count"] + len(ids) != original["count"]
+                or cur["count"] + len(ids) != total
                 or cur["seed"] != (original["seed"] + len(ids)) % 2**32
                 or cur["speech"] != original["speech"]
                 or cur["done"] > cur["count"]
@@ -318,7 +368,8 @@ def _summary(jobs, details=True):
                 job=cur["id"],
                 status=cur["status"],
                 error=cur.get("error", ""),
-                count=original["count"],
+                count=total,
+                audition="audition" in original,
                 ids=ids,
                 character=p["name"],
                 profile=p["id"],
@@ -327,6 +378,7 @@ def _summary(jobs, details=True):
                 caption=cur["caption"],
                 emotion=cur["speech"]["emotion"],
                 performance=cur["speech"].get("performance", {}).get("id", ""),
+                **{k: cur["speech"][k] for k in ("protection", "beats") if k in cur["speech"]},
                 pronunciation=cur["speech"].get("pronunciation", ""),
                 scene=cur["speech"]["scene"],
                 task=cur["task"],
@@ -417,6 +469,8 @@ def _check_take(db, batch, row, index, uid):
         job = db.jobs[item["batch"]]
         meta = job["voice_batch"]
         variant = index - meta["offset"]
+        expected = audition.recipe(job, variant)
+        audition.check_take(job, item["speech"], variant)
         if (
             not 0 <= variant < len(job["ids"])
             or job["ids"][variant] != uid
@@ -428,8 +482,17 @@ def _check_take(db, batch, row, index, uid):
             or item["project"] != batch["project"]
             or item["seed"] != (row["seed"] + index) % 2**32
             or any(
-                item["speech"].get(k) != job["speech"].get(k)
-                for k in ("profile", "performance", "emotion", "pronunciation", "pace", "direction")
+                item["speech"].get(k) != expected.get(k)
+                for k in (
+                    "profile",
+                    "performance",
+                    "emotion",
+                    "pronunciation",
+                    "pace",
+                    "direction",
+                    "beats",
+                    "protection",
+                )
             )
             or any(item[k] != job[k] for k in ("model", "revision", "prompt", "caption", "task"))
         ):
@@ -509,6 +572,12 @@ def export(db, project, uid, choices):
                                 performance=meta.get("performance", {}).get("id"),
                                 performance_sha256=meta.get("performance", {}).get("sha256"),
                                 pronunciation=meta.get("pronunciation", ""),
+                                **{k: meta[k] for k in ("protection", "beats") if k in meta},
+                                **(
+                                    dict(candidate=meta["screening"]["index"] + 1)
+                                    if "screening" in meta
+                                    else {}
+                                ),
                                 **{
                                     k: item[k]
                                     for k in (

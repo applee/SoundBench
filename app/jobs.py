@@ -9,7 +9,7 @@ import threading
 import traceback
 from importlib.metadata import version
 
-from . import models, speech, voice_refs
+from . import audition, models, speech, voice_refs
 from .records import BASE, category, key, label, now, numeric, text
 
 
@@ -69,7 +69,9 @@ class Runner:
             created=now(),
             base_caption=spec.get("base_caption", spec["caption"]),
             title=text(d["title"], 70) if d.get("title") else title,
-            count=numeric(d.get("count", 1), 1, 4 if is_speech else 8, "数量", True),
+            count=numeric(
+                d.get("count", 2 if d.get("audition") else 1), 1, 4 if is_speech else 8, "数量", True
+            ),
             seed=numeric(d.get("seed", secrets.randbits(32)), 0, 4294967295, "种子", True),
             project=project,
             status="queued",
@@ -83,6 +85,8 @@ class Runner:
             model_slot=model["slot"],
             collection=text(d.get("collection", ""), 80, False),
         )
+        if is_speech and d.get("audition"):
+            task["audition"] = audition.freeze(speech.profiles(self.db, project), profile)
         return task
 
     @staticmethod
@@ -146,7 +150,9 @@ class Runner:
 
     def prepare_retry(self, job_id):
         old = self.lookup(job_id)
-        if "voice_batch" in old and any(j.get("retry_of") == job_id for j in self.db.jobs.values()):
+        if ("voice_batch" in old or "audition" in old) and any(
+            j.get("retry_of") == job_id for j in self.db.jobs.values()
+        ):
             raise ValueError("此台词已补录，请查看最近任务")
         if (
             old.get("archived")
@@ -204,6 +210,8 @@ class Runner:
             model_slot=model["slot"],
             retry_of=job_id,
         )
+        if "audition" in old:
+            task["audition"] = dict(old["audition"], offset=old["audition"]["offset"] + old["done"])
         if "voice_batch" in old:
             meta = old["voice_batch"]
             task["voice_batch"] = dict(meta, offset=meta["offset"] + old["done"])
@@ -246,12 +254,15 @@ class Runner:
             self.q.put(task)
             return dict(task, ids=[])
 
-    def lookup(self, job_id):
+    def lookup(self, job_id, *, include_takes=False):
         with self.db.lock:
             if not isinstance(job_id, str) or job_id not in self.db.jobs:
                 raise ValueError("任务不存在或已结束会话")
             j = self.db.jobs[job_id]
-            return dict(j, ids=j["ids"][:])
+            view = dict(j, ids=j["ids"][:])
+            if include_takes and "audition" in j and "voice_batch" not in j:
+                view["audition_ids"] = audition.take_ids(self.db.jobs, j)
+            return view
 
     def cancel(self, job_id):
         with self.db.lock:
@@ -281,7 +292,7 @@ class Runner:
                         proc.kill()
                     proc.wait()
                     proc.stdout.close()
-                for i in range(job["count"]):
+                for i in range(4 if "audition" in job else job["count"]):
                     (self.db.runtime / (job["id"] + "-" + str(i) + ".wav")).unlink(missing_ok=True)
                 with self.db.lock:
                     self.process = self.current = None
@@ -328,6 +339,13 @@ class Runner:
             with self.db.lock:
                 if j["status"] == "cancelled":
                     return
+                if "audition" in j:
+                    screening = info["speech"]["screening"]
+                    audition.check_take(j, info["speech"], i)
+                    previous = j["count"]
+                    audition.expand(j, screening)
+                    if j["count"] != previous:
+                        self.db.save_job(j)
                 item = self.db.add(
                     src,
                     dict(

@@ -1,7 +1,6 @@
-"""Append-only listening aids. Never write a score or a speaker vector into a take."""
+"""Append-only listening aids. Post-hoc reports never modify takes or store speaker vectors."""
 
 import json
-import math
 import re
 import subprocess
 import sys
@@ -33,6 +32,16 @@ def _anchor(actor):
     return dict(name=actor["name"], version=actor["version"], sample=ref["id"], sha256=ref["sha256"])
 
 
+def _guide(db, project, uid, actors):
+    row, path = voice_refs._sample(db, project, uid)
+    if row["origin"] != "rehearsal" or row["profile"] not in actors:
+        raise ValueError("请指定本项目已排练的表演样声")
+    guide = voice_refs.performance_link(row, actors[row["profile"]])
+    return dict(
+        id=uid, profile=row["profile"], sha256=row["sha256"], record_sha256=guide["record_sha256"]
+    ), path
+
+
 def _plan(db, project, scope):
     if project and project not in db.registry.records:
         raise ValueError("项目不存在")
@@ -44,7 +53,13 @@ def _plan(db, project, scope):
     files = dict(items={}, refs={})
     entries = []
     pid = db.registry.pid(project)
-    for item in _items(db, project, scope):
+    for uid in scope.get("guides", []):
+        entry, path = _guide(db, project, uid, actors)
+        entries.append(entry)
+        files["items"][uid] = str(path)
+        anchors[entry["profile"]] = None
+        latest.pop(actors[entry["profile"]]["name"].casefold(), None)
+    for item in [] if "guides" in scope else _items(db, project, scope):
         if item["project"] != project or item["project_id"] != pid or "speech" not in item:
             raise ValueError("只可评估本项目生成的配音和旁白")
         speech_output.validate(item)
@@ -54,13 +69,20 @@ def _plan(db, project, scope):
         if actor.get("reference"):
             anchors[actor["id"]] = None
             latest.pop(actor["name"].casefold(), None)
-            if "performance" in item["speech"]:
+            if "performance" in item["speech"] or "beats" in item["speech"]:
                 voice_refs.for_render(db.root, item["speech"])
         source = db.source(item["id"])
         if digest(source) != item["sha256"]:
             raise ValueError("评估录音已变化")
         files["items"][item["id"]] = str(source)
-        entries.append(dict(id=item["id"], profile=actor["id"], sha256=item["sha256"]))
+        entries.append(
+            dict(
+                id=item["id"],
+                profile=actor["id"],
+                sha256=item["sha256"],
+                **(voice_scores.spans(item["speech"]) if actor.get("reference") else {}),
+            )
+        )
     if not any(t["profile"] in anchors for t in entries):
         raise ValueError("预设音色没有绑定样声，请选择固定声线的录音")
     # Keep batch actors on their original versions. Only fill absent roles
@@ -72,7 +94,9 @@ def _plan(db, project, scope):
         files["refs"][uid] = str(voice_refs.resolve(db.root, actor)[0])
         anchors[uid] = _anchor(actor)
     return dict(
-        method=voice_scores.METHOD,
+        method=voice_scores.SEGMENT_METHOD
+        if any("segments" in r for r in entries)
+        else voice_scores.METHOD,
         project_id=pid,
         scope=scope,
         items=entries,
@@ -115,7 +139,11 @@ def evaluate(plan, files, info):
 
 def _validate(report, uid):
     plan = report["plan"]
-    if report["id"] != uid or fingerprint(plan)[:20] != uid or plan["method"] != voice_scores.METHOD:
+    if (
+        report["id"] != uid
+        or fingerprint(plan)[:20] != uid
+        or plan["method"] not in (voice_scores.METHOD, voice_scores.SEGMENT_METHOD)
+    ):
         raise ValueError("评估依据不符")
     for row, item in zip(report["rows"], plan["items"], strict=True):
         if (
@@ -124,13 +152,7 @@ def _validate(report, uid):
             or row["status"] not in voice_scores.CODES
         ):
             raise ValueError("评估结果与录音不匹配")
-        if row["status"] in ("preset", "quiet"):
-            continue
-        for k in ("score", "gap", "spacing", "other_score", "active_seconds"):
-            if row[k] is not None and not math.isfinite(row[k]):
-                raise ValueError("无效声线分数")
-        if row["nearest"] is not None and row["nearest"] not in plan["cast"]:
-            raise ValueError("对比角色缺失")
+        voice_scores.validate_result(row, item, plan["cast"])
     return report
 
 
@@ -141,16 +163,57 @@ def _read(path):
         raise ValueError("声线评估报告无效 · " + path.name) from e
 
 
+def _cached_guides(parent, plan, uid):
+    """Reuse an unchanged cast's checked guides without saving duplicate reports."""
+    remaining = {item["id"]: item for item in plan["items"]}
+    rows = {}
+    timestamps = []
+    for path in subdirs(parent):
+        try:
+            record = _read(path)
+        except ValueError:
+            # A separate damaged report is surfaced by verify, not this recording.
+            continue
+        source = record["plan"]
+        if "guides" not in source["scope"] or any(
+            source.get(k) != v for k, v in plan.items() if k not in ("scope", "items")
+        ):
+            continue
+        for item, row in zip(source["items"], record["rows"], strict=True):
+            if remaining.get(item["id"]) == item:
+                del remaining[item["id"]]
+                rows[item["id"]] = row
+                timestamps.append(record["created"])
+        if not remaining:
+            return _validate(
+                dict(
+                    id=uid,
+                    plan=plan,
+                    created=max(timestamps),
+                    rows=[rows[item["id"]] for item in plan["items"]],
+                ),
+                uid,
+            )
+    return None
+
+
 def assess(manager, data):
     db = manager.db
     if (
-        set(data) - {"project", "item", "batch", "saved"}
-        or ("batch" in data) == ("item" in data)
+        set(data) - {"project", "item", "batch", "guides", "saved"}
+        or len(set(data) & {"batch", "item", "guides"}) != 1
         or type(data.get("saved", False)) is not bool
     ):
-        raise ValueError("请选择一个录音或一个完整批次")
+        raise ValueError("请选择排练样声、单条录音或完整批次")
     project = category(data.get("project", ""))
     scope = {k: ident(v) for k, v in data.items() if k in ("item", "batch")}
+    if "guides" in data:
+        keys = data["guides"]
+        if not isinstance(keys, list) or not 1 <= len(keys) <= 128:
+            raise ValueError("请选择 1–128 条排练样声")
+        scope["guides"] = sorted(ident(k) for k in keys)
+        if len(set(scope["guides"])) != len(keys):
+            raise ValueError("排练样声不能重复")
     plan, files = _plan(db, project, scope)
     info = models.inspect(CLONE)
     plan.update(model=info["id"], revision=info["revision"])
@@ -158,6 +221,10 @@ def assess(manager, data):
     path = safe_path(folder(db, project, ROOT), uid)
     if path.exists():
         return dict(cached=True, report=_read(path))
+    if "guides" in scope:
+        matched = _cached_guides(path.parent, plan, uid)
+        if matched:
+            return dict(cached=True, report=matched)
     if data.get("saved"):
         return dict(cached=False, report=None)
     if not info["available"]:
@@ -194,7 +261,16 @@ def verify(db):
                         raise ValueError("对照样声已变化")
                 # Newer actor versions do not invalidate historical reports.
                 for item in plan["items"]:
+                    if "guides" in plan["scope"]:
+                        if _guide(db, project, item["id"], actors)[0] != item:
+                            raise ValueError("排练样声已变化")
+                        continue
                     row = db.get(item["id"])
+                    if (
+                        "segments" in item
+                        and voice_scores.spans(row["speech"]).get("segments") != item["segments"]
+                    ):
+                        raise ValueError("录音分段已变化")
                     if (
                         row["project"] != project
                         or row["sha256"] != item["sha256"]

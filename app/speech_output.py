@@ -5,7 +5,7 @@ import wave
 from io import BytesIO
 from zipfile import ZipFile
 
-from . import models, speech
+from . import acting, models, speech
 from .production import as_record, folder, publish, seal, subdirs, unseal
 from .records import digest, ident, numeric, safe_path
 
@@ -30,15 +30,19 @@ def validate(item):
             raise ValueError("配音原文、读法或表演设置不一致")
         total = round(speech.RATE * item["duration"])
         start = 0
-        gap = meta["pause_ms"] * speech.RATE // 1000
-        for line, cue in zip(expected["speech"]["segments"], meta["segments"], strict=True):
+        for key in ("beats", "protection"):
+            if expected["speech"].get(key) != meta.get(key):
+                raise ValueError("分句或声线策略与原文不一致")
+        for index, (line, cue) in enumerate(
+            zip(expected["speech"]["segments"], meta["segments"], strict=True)
+        ):
             if any(cue[k] != v for k, v in line.items()):
                 raise ValueError("台词与录制分段不符")
             numeric(cue["start_frame"], start, start, "分段起点", True)
             last = numeric(cue["end_frame"], start + 1, total, "分段终点", True)
             numeric(cue["seed"], 0, 2**32 - 1, "分段种子", True)
-            start = last + gap
-        if start - gap != total:
+            start = last + acting.pause_after(meta, index) * speech.RATE // 1000
+        if start != total:
             raise ValueError("配音时长不匹配")
     except (KeyError, TypeError, AttributeError, ValueError) as exc:
         raise ValueError(f"配音清单无效 · {exc}") from exc

@@ -3,6 +3,7 @@
 import hashlib
 import io
 import json
+import math
 import sys
 import wave
 from pathlib import Path
@@ -12,6 +13,7 @@ import numpy as np
 from .speech import RATE
 
 METHOD = "qwen3-base-relative-v1"
+SEGMENT_METHOD = "qwen3-base-relative-cues-v2"
 CODES = {"closest", "other", "short", "alone", "shared", "close", "drift", "preset", "quiet"}
 
 
@@ -81,7 +83,7 @@ def early_burst(x):
     return bool(rms[:3].max() > 0.004 and rms[8:16].max() < 0.002 and rms[16:].max() > 0.02)
 
 
-def measure(source, checksum, embed):
+def read_audio(source, checksum):
     path = Path(source)
     if path.is_symlink():
         raise ValueError("评估不读取符号链接")
@@ -94,6 +96,14 @@ def measure(source, checksum, embed):
         x = np.frombuffer(w.readframes(w.getnframes()), dtype="<i2").astype(np.float32) / 32768
         if x.size != w.getnframes():
             raise ValueError("录音不完整")
+    return x
+
+
+def measure(source, checksum, embed):
+    return measure_audio(read_audio(source, checksum), embed)
+
+
+def measure_audio(x, embed):
     vectors = []
     active = 0
     for part in windows(x):
@@ -107,14 +117,76 @@ def measure(source, checksum, embed):
     return (unit(np.mean(vectors, axis=0)) if vectors else None, active / 50, early_burst(x))
 
 
-def score(plan, files, embed):
-    refs = plan["references"]
+def validate_result(row, item, cast):
+    parts = row.get("segments", [])
+    for span, part in zip(item.get("segments", []), parts, strict=True):
+        if any(part[k] != span[k] for k in ("start_frame", "end_frame")):
+            raise ValueError("分段评估不匹配")
+    for value in [row, *parts]:
+        if value["status"] not in CODES:
+            raise ValueError("无效声线状态")
+        if value["status"] in ("preset", "quiet"):
+            continue
+        for k in ("score", "gap", "spacing", "other_score", "active_seconds"):
+            if value[k] is not None and not math.isfinite(value[k]):
+                raise ValueError("无效声线分数")
+        if value["nearest"] is not None and value["nearest"] not in cast:
+            raise ValueError("对比角色缺失")
+
+
+def needs_retry(row):
+    """Skip uncertainty that extra seeds cannot resolve, e.g. missing peers."""
+    return bool(
+        row.get("early_burst")
+        or row["status"] in ("other", "close", "drift", "quiet")
+        or any(needs_retry(part) for part in row.get("segments", []))
+    )
+
+
+def spans(meta):
+    cues = meta["segments"]
+    if len(cues) < 2:
+        return {}
+    return dict(segments=[dict(start_frame=s["start_frame"], end_frame=s["end_frame"]) for s in cues])
+
+
+def score_take(audio, item, bank, embed):
+    own = item["profile"]
+
+    def verdict(samples):
+        target, seconds, burst = measure_audio(samples, embed)
+        if target is None:
+            return dict(status="quiet")
+        return dict(early_burst=burst, **compare(target, bank, own, seconds))
+
+    row = verdict(audio)
+    if "segments" in item:
+        row["segments"] = []
+        last = 0
+        for span in item["segments"]:
+            start, end = span["start_frame"], span["end_frame"]
+            if type(start) is not int or type(end) is not int or not last <= start < end <= len(audio):
+                raise ValueError("分段评估范围无效")
+            row["segments"].append(dict(start_frame=start, end_frame=end, **verdict(audio[start:end])))
+            last = end
+        if last != len(audio):
+            raise ValueError("评估范围未覆盖句尾")
+    return row
+
+
+def reference_bank(refs, paths, embed):
     vectors = {}
     for uid, ref in refs.items():
-        vector, _, _ = measure(files["refs"][uid], ref["sha256"], embed)
+        vector, _, _ = measure(paths[uid], ref["sha256"], embed)
         if vector is None:
             raise ValueError("基准样声无有效语音 · " + ref["name"])
         vectors[uid] = vector
+    return vectors
+
+
+def score(plan, files, embed):
+    refs = plan["references"]
+    vectors = reference_bank(refs, files["refs"], embed)
     rows = []
     for item in plan["items"]:
         uid = item["id"]
@@ -123,19 +195,13 @@ def score(plan, files, embed):
         if own not in refs:
             rows.append(dict(row, status="preset"))
             continue
-        target, seconds, burst = measure(files["items"][uid], item["sha256"], embed)
-        if target is None:
-            rows.append(dict(row, status="quiet"))
-            continue
-        # The actor's other versions are never competitors.
         peers = {
             k: vectors[k]
             for k in plan["cast"]
             if refs[k]["name"].casefold() != refs[own]["name"].casefold()
         }
-        rows.append(
-            dict(row, early_burst=burst, **compare(target, {own: vectors[own], **peers}, own, seconds))
-        )
+        audio = read_audio(files["items"][uid], item["sha256"])
+        rows.append(dict(row, **score_take(audio, item, {own: vectors[own], **peers}, embed)))
     return rows
 
 

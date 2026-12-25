@@ -2,6 +2,12 @@
 const $ = (id) => document.getElementById(id),
   panel = $('modal'),
   body = $('body');
+const voiceProtection = { natural: '自然表演', balanced: '均衡表演', identity: '声线优先' };
+const directionLabel = (part) =>
+  (part.performance?.emotion || '原声') +
+  (part.performance ? ' · ' + (voiceProtection[part.protection || 'natural'] || '自然表演') : '') +
+  (part.stress ? ' · 重音「' + part.stress + '」' : '') +
+  (part.pause_ms && !part.segments ? ' · ' + part.pause_ms + ' ms' : '');
 const shapes = {
   mic: 'M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0zM5 10v1a7 7 0 0 0 14 0v-1M12 18v4M8 22h8',
   chip: 'M5 5h14v14H5zM9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3',

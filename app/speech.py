@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from collections import defaultdict
 
-from . import models, pronunciation, voice_refs
+from . import acting, models, pronunciation, voice_refs
 from .model_catalog import CLONE, DESIGN, TTS
 from .production import folder, seal, unseal
 from .records import SCHEMA, category, ident, key, now, numeric, safe_path, text
@@ -39,6 +39,9 @@ LINE_FIELDS = {
     "direction",
     "pronunciation",
     "performance",
+    "beats",
+    "audition",
+    "protection",
     "split",
 }
 GENERATION_FIELDS = {"title", "collection", "seed", "count", "model"}
@@ -202,6 +205,9 @@ def bank(db, project):
         references=[r for r in references if r["origin"] != "rehearsal"],
         performances=[r for r in references if r["origin"] == "rehearsal"],
         rehearsals=voice_refs.REHEARSALS,
+        protection=acting.PROTECTION,
+        directions=acting.directions(db, project, {a["id"]: a for a in actors}),
+        max_beats=acting.MAX_BEATS,
         reference_errors=errors,
     )
 
@@ -267,22 +273,11 @@ def prepare(profile, data):
     parts = [profile["style"], f"{tone}，情绪{emotion}，语速{pace}", direction]
     instruction = "。".join(s.rstrip("。") for s in parts if s) + "。"
     if "performance" in data:
-        guide = data["performance"]
-        if (
-            not profile.get("reference")
-            or not isinstance(guide, dict)
-            or set(guide) != {"id", "label", "sha256", "record_sha256", "profile", "emotion"}
-            or ident(guide["profile"]) != profile.get("id")
-            or not ident(guide["id"])
-            or guide["emotion"] != emotion
-            or emotion == "随样声"
-            or not _plain(guide["label"], 60)
-            or not all(
-                isinstance(guide[k], str) and re.fullmatch("[0-9a-f]{64}", guide[k])
-                for k in ("sha256", "record_sha256")
-            )
-        ):
-            raise ValueError("表演样声记录不匹配")
+        acting.validate_guide(profile, data["performance"], emotion)
+    mode = acting.protection(data)
+    if "beats" in data:
+        beats, cues = acting.direct(profile, data, prompt, hints, pause)
+        caption = "".join(c["spoken"] for c in cues)
     if profile.get("reference"):
         if (emotion != "随样声" and "performance" not in data) or pace != "自然" or direction:
             raise ValueError("请使用匹配的表演样声，固定声线不接受语速或自由表演指令")
@@ -301,6 +296,10 @@ def prepare(profile, data):
     )
     if "performance" in data:
         meta["performance"] = data["performance"]
+    if mode != "natural":
+        meta["protection"] = mode
+    if "beats" in data:
+        meta["beats"] = beats
     if control:
         meta["pronunciation"] = control
     return dict(task=task, prompt=prompt, caption=caption, speech=meta)
@@ -329,7 +328,11 @@ def plan(db, data):
         raise ValueError("所选音色版本不属于当前项目")
     if profile.get("reference"):
         voice_refs.resolve(db.root, profile)
-    return prepare(profile, voice_refs.acting(db, project, profile, data))
+    from . import audition
+
+    spec = prepare(profile, voice_refs.acting(db, project, profile, data))
+    audition.requested(data, spec["speech"])
+    return spec
 
 
 def check_job(job, project_id, profiles_by_id):
@@ -342,6 +345,10 @@ def check_job(job, project_id, profiles_by_id):
         expected = models.VOICE_CLONE if frozen.get("reference") else models.SPEECH
         if job["model"] != expected.id:
             raise ValueError("任务模型不匹配")
+        if "audition" in job:
+            from . import audition
+
+            audition.validate(job, profiles_by_id)
         prepared = prepare(frozen, dict(meta, prompt=job["prompt"], task=job["task"]))
         if prepared["caption"] != job["caption"] or prepared["speech"] != {"split": "line", **meta}:
             raise ValueError("原文、分段或表演设置已变化")
@@ -363,10 +370,18 @@ def search_terms(item):
             item.get("voice_batch", {}).get("name", ""),
             f"v{p['version']}",
             s["scene"],
-            s.get("performance", {}).get("id", ""),
+            "分句表演" if "beats" in s else "",
+            "智能候选" if "screening" in s else "",
             s.get("pronunciation", ""),
             s["emotion"],
             s["pace"],
             s["instruct"],
+            *(word for g in acting.guides(s) for word in (g["id"], g["emotion"])),
+            *(
+                acting.PROTECTION[b.get("protection", "natural")]
+                for b in s.get("beats", [s])
+                if "performance" in b
+            ),
+            *(b["stress"] for b in s.get("beats", []) if b.get("stress")),
         ]
     )

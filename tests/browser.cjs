@@ -431,10 +431,89 @@ async function test() {
     await $('#voiceProject').selectOption('');
     await page.waitForFunction(() => !document.querySelector('#actorList [aria-pressed=true]'));
     assert.equal(await $('#script').inputValue(), '');
+    // Start a second workspace with two immutable local tone takes. No models or network.
+    await page.goto('about:blank');
+    run('./service', 'stop');
+    env.SOUNDBENCH_HOME = path.join(root, 'director');
+    const fixture = JSON.parse(run(python, '-B', '-m', 'tests.prepare_director', env.SOUNDBENCH_HOME));
+    run('./service', 'start');
+    await page.goto(url + 'voice?item=' + fixture.item);
+    await $('#performanceListen summary').waitFor();
+    await $('#blindTake').click();
+    await $('.blindClip').first().waitFor();
+    const recordingBlocked = await page.evaluate(() => {
+      const event = new KeyboardEvent('keydown', {
+        key: 'Enter',
+        ctrlKey: true,
+        cancelable: true,
+        bubbles: true,
+      });
+      document.dispatchEvent(event);
+      return !event.defaultPrevented;
+    });
+    assert(recordingBlocked, 'record shortcut leaked through the listening dialog');
+    await $('#blindClose').click();
+    await $('#protection').selectOption('identity');
+    await $('#directToggle').click();
+    assert.equal(await $('.beatCard').count(), 2);
+    await $('[data-beat-lead]').first().selectOption('');
+    assert(await $('[data-beat-mode]').first().isDisabled());
+    await $('[data-beat-pause]').fill('120');
+    await $('[data-beat-stress]').last().fill('迎敌');
+    await $('#autoMode').selectOption('smart');
+    await page.waitForFunction(() =>
+      document.querySelector('#spokenPreview').textContent.includes('随我，迎敌！')
+    );
+    assert.equal(await $('#script').inputValue(), '守住重镇！随我迎敌！');
+    assert(await $('#copies').isDisabled());
+    assert.equal(await $('#copies').inputValue(), '2');
+    await $('#directions summary').click();
+    await $('#presetName').fill('转军令');
+    await $('#saveDirection').click();
+    await page.waitForFunction(() => document.querySelector('#presetList').options.length === 2);
+    await $('[data-beat-pause]').fill('15');
+    await $('#applyDirection').click();
+    assert.equal(await $('[data-beat-pause]').inputValue(), '120');
+    assert.equal(await $('[data-beat-lead]').last().inputValue(), fixture.guide);
+    for (const width of [320, 390, 768, 1366]) {
+      await page.setViewportSize({ width, height: 850 });
+      assert(
+        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+        'director ' + width
+      );
+    }
+    await $('#directToggle').click();
+    await $('#performance').selectOption('');
+    await $('#directToggle').click();
+    assert.equal(await $('[data-beat-mode]').first().inputValue(), 'natural');
+    assert(await $('#autoMode').isDisabled());
+    await $('#batchOpen').click();
+    await $('#batchHistory').click();
+    await $('[data-blind-line="signal"]').click();
+    const blind = $('#blindBody');
+    await $('.blindClip').first().waitFor();
+    assert.equal(await $('.blindClip').count(), 2);
+    assert.doesNotMatch(await blind.innerText(), /种子|自然表演|接近原声/);
+    await $('#blindReference').click();
+    await $('[data-listen]').first().click();
+    const ratings = $('[data-rating]');
+    assert.equal(await ratings.count(), 6);
+    for (let i = 0; i < 6; i++) await ratings.nth(i).selectOption(i < 3 ? '5' : '3');
+    await $('#blindReveal').click();
+    assert.match(await blind.innerText(), /本轮最高/);
+    await $('#reshuffle').click();
+    assert.equal(await ratings.first().inputValue(), '');
+    assert.doesNotMatch(await blind.innerText(), /种子|本轮最高/);
+    await $('#blindReveal').click();
+    assert.doesNotMatch(await blind.innerText(), /本轮最高/);
+    await $('.blindAnswer button').first().click();
+    assert.equal(await $('[data-pick][aria-pressed=true]').count(), 1);
+    await $('#batchExport').click();
+    await $('#deliveryResult button').first().waitFor();
     assert(requests.every((u) => u.startsWith(url) || u.startsWith('blob:') || u.startsWith('data:')));
     assert.deepEqual(errors, []);
     console.log(
-      'Browser tests passed. Independent projects, search, lineage, events, A/B, mix versions, video notes, packages, music cues, offline picker, model plans, offline validation, voice versions, reference settings, dialogue batches and script planning, storage, WAV import and mobile layout.'
+      'Browser tests passed. Independent projects, search, lineage, events, A/B, mix versions, video notes, packages, music cues, offline picker, model plans, offline validation, voice versions, reference settings, dialogue batches and script planning, storage, WAV import, direction presets, blind selection, export and mobile layout.'
     );
   } catch (e) {
     console.error('Browser fixture for diagnosis', root);

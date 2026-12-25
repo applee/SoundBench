@@ -18,18 +18,22 @@ def run():
         print("JOB_ERROR " + json.dumps(str(exc)), flush=True)
         return
     model = models.resolve(info["id"]).load(info["slot"])
-    for index in range(task["count"]):
+    screen = None
+    index = 0
+    while index < task["count"]:
         path = (HOME / "runtime") / (task["id"] + "-" + str(index) + ".wav")
         started = perf_counter()
         seed = (task["seed"] + index) % (2**32)
         details = {}
         if task["task"] in (*models.SPEECH.tasks, "design"):
+            from . import audition
             from .speech_engine import render
-            from .voice_refs import for_render
+            from .voice_refs import render_sources
 
             try:
-                actor = task["speech"]["profile"]
-                ref = for_render(HOME, task["speech"]) if "reference" in actor else None
+                recipe = audition.recipe(task, index)
+                actor = recipe["profile"]
+                ref, sources = render_sources(HOME, recipe) if "reference" in actor else (None, None)
                 if ref and task["model"] != models.VOICE_CLONE.id:
                     raise ValueError("样声模型不匹配")
                 probe = task.get("base_probe") is True
@@ -37,15 +41,23 @@ def run():
                     raise ValueError("缺少已核验的角色样声")
                 details["speech"] = render(
                     model,
-                    task["speech"],
+                    recipe,
                     seed,
                     path,
                     mx.random.seed,
                     lambda index: print(f"CUE {index}", flush=True),
                     reference=ref,
+                    sources=sources,
+                    array=mx.array,
                     design=task["task"] == "design",
                     base_probe=probe,
                 )
+                if "audition" in task:
+                    if screen is None:
+                        screen = audition.screener(model, task, HOME, mx.array)
+                    verdict = screen(path, details["speech"], index)
+                    details["speech"]["screening"] = verdict
+                    audition.expand(task, verdict)
             except ValueError as exc:
                 print("JOB_ERROR " + json.dumps(str(exc)), flush=True)
                 return
@@ -79,6 +91,7 @@ def run():
             flush=True,
         )
         mx.clear_cache()
+        index += 1
 
 
 if __name__ == "__main__":

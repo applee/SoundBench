@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import dsp, models, speech, speech_output, voice_batches, voice_refs
+from . import acting, dsp, models, speech, speech_output, voice_batches, voice_refs
 from .config import HOME, HOST, PORT, RELEASE, exclusive_workspace, instance, model_info
 from .jobs import Runner, translate_prompt
 from .model_manager import Manager
@@ -24,6 +24,9 @@ ADDRESS = ("127.0.0.1", PORT)
 FILES = {
     "/": ("index.html", "text/html"),
     "/voice": ("voice.html", "text/html"),
+    "/voice_director.js": ("voice_director.js", "text/javascript"),
+    "/voice_blind.js": ("voice_blind.js", "text/javascript"),
+    "/voice_director.css": ("voice_director.css", "text/css"),
     "/voice_direction.js": ("voice_direction.js", "text/javascript"),
     "/voice_assessment.js": ("voice_assessment.js", "text/javascript"),
     "/voice_direction.css": ("voice_direction.css", "text/css"),
@@ -250,7 +253,7 @@ class Handler(BaseHTTPRequestHandler):
                     history = db._history()
                 return self.send_data(history)
             if route.startswith("/api/jobs/"):
-                return self.send_data(runner.lookup(route.split("/")[-1]))
+                return self.send_data(runner.lookup(route.split("/")[-1], include_takes=True))
             if route.startswith("/api/peaks/"):
                 asset = ident(route.removeprefix("/api/peaks/"))
                 with db.render_lock:
@@ -340,6 +343,8 @@ class Handler(BaseHTTPRequestHandler):
                         db, data.get("project", ""), data.get("id"), data.get("choices", {})
                     )
                 )
+            if route == "/api/voices/directions":
+                return self.send_data(acting.save(db, data))
             if route == "/api/voices/assess":
                 return self.send_data(self.server.manager.assess(data))
             if route == "/api/voices/rehearse":

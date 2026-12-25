@@ -11,6 +11,9 @@
     <script defer src="/core.js"></script>
     <link rel="stylesheet" href="/voice_tools.css" />
     <link rel="stylesheet" href="/voice_direction.css" />
+    <link rel="stylesheet" href="/voice_director.css" />
+    <script defer src="/voice_director.js"></script>
+    <script defer src="/voice_blind.js"></script>
     <script defer src="/voice_direction.js"></script>
     <script defer src="/voice_assessment.js"></script>
     <script defer src="/voice_sources.js"></script>
@@ -22,7 +25,7 @@
     <header>
       <div class="voiceWrap voiceBar">
         <a class="brand" href="/"
-          ><img src="/icon.svg" width="34" height="34" alt="" />SoundBench <small>v0.7</small></a
+          ><img src="/icon.svg" width="34" height="34" alt="" />SoundBench <small>v0.8</small></a
         >
         <span class="divider"></span>
         <h1>配音台</h1>
@@ -138,6 +141,58 @@
             /></label>
           </div>
           <div id="performanceListen" hidden></div>
+          <section id="director" hidden aria-label="表演导演">
+            <input type="hidden" id="directorData" />
+            <div class="vLine">
+              <b>表演导演</b
+              ><button class="plain small" id="directToggle" aria-pressed="false">分句表演</button>
+            </div>
+            <div class="directorModes">
+              <label id="protectionField"
+                >声线保护<select id="protection">
+                  <option value="natural">自然表演</option>
+                  <option value="balanced">均衡表演</option>
+                  <option value="identity">声线优先</option>
+                </select></label
+              >
+              <label id="autoField"
+                >录制方式<select id="autoMode">
+                  <option value="manual">手动指定数量</option>
+                  <option value="smart">智能候选 · 2–4 版</option>
+                </select></label
+              >
+            </div>
+            <div id="beatEditor" hidden>
+              <div class="vLine">
+                <span class="hint">按原文顺序排列，末段不补静音。</span
+                ><button class="plain small" id="resetCuts">按标点重排</button>
+              </div>
+              <details id="cutBox">
+                <summary>手动断句</summary>
+                <label>仅用换行标记分段<textarea id="cutText" rows="3" spellcheck="false"></textarea></label>
+                <button id="applyCuts" class="soft small">应用分段</button>
+              </details>
+              <div id="beatCards"></div>
+              <details id="directions">
+                <summary>角色表演预设</summary>
+                <p class="hint">按角色版本保存样声、声线策略和停顿。换台词后请重新指定重音。</p>
+                <div class="presetRow">
+                  <select id="presetList" aria-label="已有预设"></select
+                  ><button id="applyDirection" class="soft small">使用预设</button>
+                </div>
+                <div class="presetRow">
+                  <input
+                    id="presetName"
+                    maxlength="32"
+                    placeholder="如，沉稳转军令"
+                    aria-label="预设名称"
+                  /><button id="saveDirection" class="soft small">保存预设</button>
+                </div>
+              </details>
+            </div>
+            <p id="strategyNote" class="hint"></p>
+            <div id="guideChecks"></div>
+          </section>
           <label class="vField"
             >本次表演指令 <small>可选</small
             ><input
@@ -211,6 +266,7 @@
       <option value="悲伤"></option>
       <option value="庄重"></option>
     </datalist>
+    <dialog id="blindDialog" aria-labelledby="blindTitle"></dialog>
     <audio id="listen" preload="none"></audio>
     <dialog id="modal" aria-labelledby="modalTitle">
       <div class="modalHeading">
