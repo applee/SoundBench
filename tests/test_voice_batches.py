@@ -43,14 +43,13 @@ class BatchTests(VoiceFixture):
                 )
 
             path = self.root / "generated.wav"
-            actor = j["speech"]["profile"]
             s = speech_engine.render(
                 SimpleNamespace(generate=generate),
                 j["speech"],
                 j["seed"] + index,
                 path,
                 lambda n: None,
-                reference=voice_refs.resolve(self.db.root, actor),
+                reference=voice_refs.for_render(self.db.root, j["speech"]),
             )
             attrs = {
                 k: j[k]

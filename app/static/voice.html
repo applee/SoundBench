@@ -10,6 +10,9 @@
     <link rel="stylesheet" href="/voice.css" />
     <script defer src="/core.js"></script>
     <link rel="stylesheet" href="/voice_tools.css" />
+    <link rel="stylesheet" href="/voice_direction.css" />
+    <script defer src="/voice_direction.js"></script>
+    <script defer src="/voice_assessment.js"></script>
     <script defer src="/voice_sources.js"></script>
     <script defer src="/voice_batch.js"></script>
     <script defer src="/voice_takes.js"></script>
@@ -19,7 +22,7 @@
     <header>
       <div class="voiceWrap voiceBar">
         <a class="brand" href="/"
-          ><img src="/icon.svg" width="34" height="34" alt="" />SoundBench <small>v0.6</small></a
+          ><img src="/icon.svg" width="34" height="34" alt="" />SoundBench <small>v0.7</small></a
         >
         <span class="divider"></span>
         <h1>配音台</h1>
@@ -84,6 +87,25 @@
           </div>
           <p id="scriptIssue" role="status" hidden></p>
           <div id="plan" hidden></div>
+          <details id="readingBox">
+            <summary>多音字与读法 <span id="readingCount"></span></summary>
+            <div id="readingGrid"></div>
+            <div class="vLine">
+              <label for="pronunciation">本句读音</label>
+              <button id="clearReadings" class="plain small">清空本句设置</button>
+            </div>
+            <textarea
+              id="pronunciation"
+              maxlength="1600"
+              rows="2"
+              spellcheck="false"
+              placeholder="行#1=hang2;行#2=xing2 或 原词=同音字"
+            ></textarea>
+            <p>
+              按原文出现顺序计数，本句设置优先于角色词典。拼音会换成同音字提示模型，字幕保留原字。请试听确认。
+            </p>
+            <div id="spokenPreview" aria-live="polite"></div>
+          </details>
           <div class="vFields">
             <label id="sceneField">台词用途<select id="scene"></select></label>
             <label id="splitField" hidden
@@ -98,7 +120,13 @@
           </div>
           <div class="vFields timing">
             <div id="referenceTiming" hidden>
-              <b>沿用样声的语气和节奏</b><span>可用标点调整停连，或切换样声版本。</span>
+              <div class="vLine">
+                <label for="performance">情绪表演</label>
+                <button class="plain small" id="openRehearsal"><i data-i="mic"></i>排练新情绪</button>
+              </div>
+              <select id="performance">
+                <option value="">随原样声</option>
+              </select>
             </div>
             <label
               >情绪<input id="emotion" type="text" maxlength="24" list="emotions" placeholder="平静"
@@ -109,6 +137,7 @@
               ><input id="pauseMs" type="number" min="0" max="3000" step="10" value="200"
             /></label>
           </div>
+          <div id="performanceListen" hidden></div>
           <label class="vField"
             >本次表演指令 <small>可选</small
             ><input

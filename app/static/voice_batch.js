@@ -12,14 +12,15 @@ const batchState = {
   done: '已完成',
 };
 const batchTemplate =
-  '编号,角色,版本,台词,类型,用途,候选数,种子\nintro_01,守夜人,1,风停了，走吧。,配音,登场,2,73\nstory_01,讲述者,1,东方渐白。,旁白,旁白,1,91\n';
+  '编号,角色,版本,台词,类型,用途,候选数,种子,情绪,表演样声,读音\nintro_01,守夜人,1,准备出发，重新排队。,配音,登场,2,73,,,重=chong2\nstory_01,讲述者,1,东方渐白。,旁白,旁白,1,91,,,\n';
 
 function batchRow(row, actions) {
   return `<div class="batchRow">
     <div class="batchWho"><b>${esc(row.character)} · v${row.version}</b>
     <span class="voiceN">${esc(row.line_id)}</span></div>
     <div class="batchWords"><span class="written">${esc(row.prompt)}</span>
-      <small>${esc(row.scene)} · ${row.count} 个候选 · 种子 ${row.seed}</small>
+      ${row.caption && row.caption !== row.prompt ? '<small class="readAloud">送入模型 · ' + esc(row.caption) + '</small>' : ''}
+      <small>${esc(row.scene)}${row.emotion ? ' · ' + esc(row.emotion) : ''} · ${row.count} 个候选 · 种子 ${row.seed}</small>
       ${row.error ? `<span class="error">${esc(row.error)}</span>` : ''}</div>
     ${actions}</div>`;
 }
@@ -36,7 +37,7 @@ function batchTemplateFields() {
        <button class="soft small" id="batchRead">${icon('import')}选择文件</button>
      </div>
      <textarea rows="7" spellcheck="false" id="batchScript" placeholder="粘贴 CSV、TSV 或 JSONL。支持从表格直接复制。&#10;&#10;编号,角色,台词&#10;intro_01,守夜人,风停了，走吧。"></textarea>
-     <p class="hint">必填编号、角色和台词。留空版本将使用最新音色。每批最多 64 行、128 个候选，文件须为 UTF-8。</p>
+     <p class="hint">必填编号、角色和台词。留空版本时使用最新音色。可加“情绪”“表演样声”“读音”列。固定声线请先排练，重名时指定样声 ID。每批最多 64 行、128 个候选，文件须为 UTF-8。</p>
      <button class="soft" id="batchPlan">${icon('check')}预检台词</button>
      <div id="batchCheck" role="status"></div>
      <button id="batchStart" class="primary" disabled>${icon('wave')}确认录制</button>
@@ -48,7 +49,7 @@ function batchTemplateFields() {
      <div id="batchWorkspace" hidden>
        <div id="deliveryHistory" hidden><label>使用已导出选版<select id="deliverySelect"></select></label></div>
        <p class="hint">点击播放试听，点选版本号确定交付的录音。每行只导出一版。</p>
-       <div id="batchRows"></div>
+       <div id="batchAssessment"></div><div id="batchRows"></div>
        <audio id="batchPlayer" preload="none"></audio>
        <div class="sampleRow" id="batchControls">
          <button class="soft" id="batchCancel">停止未完成录制</button>
@@ -242,6 +243,9 @@ async function openScriptBatch(initial = '') {
         );
       })
       .join('');
+    $('batchAssessment').replaceChildren();
+    if (done && batch.rows.some((r) => bank.profiles.some((a) => a.id === r.profile && a.reference)))
+      mountAssessment($('batchAssessment'), { project: owner, batch: batch.id }, rows);
     paintPicks();
     paintPlayer();
     if (batch.active) polling = setTimeout(() => refresh().catch(report), 1800);

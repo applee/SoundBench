@@ -36,14 +36,18 @@ function showResult(item) {
     : `<div id="takeText">${esc(item.prompt)}</div>`;
   const library = new URLSearchParams({ item: item.id, project: item.project });
   $('takePanel').innerHTML = `<h3 class="takeName">${esc(item.title)}</h3>
-    <p>${esc(p.name)} · v${p.version} · ${esc(s.scene)} · ${p.reference ? '固定声线' : esc(s.emotion) + ' · ' + esc(s.pace)}</p>
+    <p>${esc(p.name)} · v${p.version} · ${esc(s.scene)} · ${p.reference ? '固定 · ' + esc(s.emotion) : esc(s.emotion) + ' · ' + esc(s.pace)}</p>
     <div class="takeControl"><button id="listenToggle" class="primary" aria-label="播放或暂停">${icon('play')}</button>
     <div class="takeRail"><div class="listenWave">${wave('raw')}${wave('played')}<input id="seek" type="range" min="0" max="${item.duration}" value="0" step="0.001" aria-label="播放位置"></div>
      <div class="vLine"><span class="voiceN" id="takeTime">0.00 s</span><span class="voiceN">${item.duration.toFixed(2)} s</span></div>
     </div></div>
     ${cues}
+    ${item.caption !== item.prompt ? '<div class="readAloud">送入模型 · ' + esc(item.caption) + '</div>' : ''}
+    <div id="takeAssessment"></div>
     <div class="voiceActions"><button class="soft" id="useTake">${icon('reuse')}复用</button><button id="bundle" class="soft">${icon('pack')}分段导出</button>
     <div class="spacer"></div><a id="libraryTake" href="/?${esc(library)}">素材详情 ${icon('right')}</a></div>`;
+  if (p.reference && item.project === project)
+    mountAssessment($('takeAssessment'), { item: item.id, project });
   takeAudio.src = '/api/audio/' + item.id;
   takeAudio.preload = 'metadata';
   click('listenToggle', async () => {
@@ -99,8 +103,11 @@ async function reuseTake(item) {
   chooseActor(item.speech.profile.id);
   updateLinks(item.id);
   const s = item.speech;
+  showPerformances(s.performance?.id || '');
   fill({
     script: item.prompt,
+    pronunciation: s.pronunciation || '',
+    performance: s.performance?.id || '',
     scene: narration() ? bank.scenes[0] : s.scene,
     split: s.split || 'line',
     takeName: item.title.slice(0, 70),

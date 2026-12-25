@@ -24,6 +24,9 @@ ADDRESS = ("127.0.0.1", PORT)
 FILES = {
     "/": ("index.html", "text/html"),
     "/voice": ("voice.html", "text/html"),
+    "/voice_direction.js": ("voice_direction.js", "text/javascript"),
+    "/voice_assessment.js": ("voice_assessment.js", "text/javascript"),
+    "/voice_direction.css": ("voice_direction.css", "text/css"),
     "/voice_sources.js": ("voice_sources.js", "text/javascript"),
     "/voice_batch.js": ("voice_batch.js", "text/javascript"),
     "/voice_tools.css": ("voice_tools.css", "text/css"),
@@ -337,6 +340,10 @@ class Handler(BaseHTTPRequestHandler):
                         db, data.get("project", ""), data.get("id"), data.get("choices", {})
                     )
                 )
+            if route == "/api/voices/assess":
+                return self.send_data(self.server.manager.assess(data))
+            if route == "/api/voices/rehearse":
+                return self.send_data(self.server.manager.rehearse(data))
             if route == "/api/voices/design":
                 return self.send_data(self.server.manager.design_voice(data))
             if route == "/api/voices/reference":
@@ -459,8 +466,14 @@ class Handler(BaseHTTPRequestHandler):
     do_GET = do_POST = dispatch
 
 
+class WorkbenchServer(ThreadingHTTPServer):
+    # Browsers request the studio's scripts, styles and audio concurrently.
+    # The older Python default of five pending connections can reset even a single tab.
+    request_queue_size = 64
+
+
 def main():
-    with exclusive_workspace(HOME), ThreadingHTTPServer(ADDRESS, Handler) as httpd:
+    with exclusive_workspace(HOME), WorkbenchServer(ADDRESS, Handler) as httpd:
         httpd.daemon_threads = False
         httpd.identity = instance()
         httpd.studio = Studio(HOME)

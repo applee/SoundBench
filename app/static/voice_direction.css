@@ -1,0 +1,270 @@
+/* Dialogue controls and comparison receipts share the desk's dark surfaces. */
+#readingBox {
+  margin-top: 8px;
+  border-block: 1px solid var(--edge);
+  padding-block: 4px;
+}
+#readingBox[open] {
+  padding-bottom: 12px;
+}
+#readingBox summary {
+  font-size: 13px;
+}
+#readingCount {
+  color: #9edaca;
+  font-size: 12px;
+}
+#readingGrid {
+  max-height: 205px;
+  overflow-y: auto;
+  margin-block: 6px;
+  scrollbar-width: thin;
+}
+.pronRow {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1.6fr) minmax(112px, 1fr);
+  gap: 8px;
+  padding-block: 3px;
+}
+.pronRow span {
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+.pronRow strong {
+  color: #ffc499;
+  background: #54392c;
+  padding: 2px;
+  border-radius: 4px;
+  font-weight: 600;
+}
+#readingGrid select {
+  min-height: 32px;
+  font-size: 12px;
+  margin: 0;
+  width: 100%;
+  min-width: 0;
+}
+#readingBox .vLine,
+#referenceTiming .vLine,
+#performanceListen .vLine,
+.scoreDetail .vLine {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+#readingBox textarea,
+#rehearsalLine {
+  width: 100%;
+  resize: vertical;
+  font-size: 14px;
+  line-height: 1.6;
+  min-height: 65px;
+}
+#readingBox p {
+  margin: 5px 0;
+}
+#spokenPreview,
+.readAloud,
+.batchWords small.readAloud {
+  color: #9fd9c7;
+  font-size: 12px;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+#referenceTiming {
+  gap: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: end;
+}
+#referenceTiming select {
+  min-width: 0;
+  width: 100%;
+  margin-top: 4px;
+}
+#referenceTiming .vLine button {
+  font-size: 12px;
+  color: var(--hot);
+  min-height: 20px;
+  padding: 0;
+  gap: 4px;
+}
+#referenceTiming svg {
+  height: 14px;
+  width: 14px;
+}
+#performanceListen,
+#auditioned:not(:empty),
+.scoreDetail {
+  padding: 10px 12px;
+  margin-top: 10px;
+  border-radius: 9px;
+  border: 1px solid #383d43;
+  background: #191d21;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.65;
+  font-size: 12px;
+  color: var(--label);
+}
+#performanceListen b,
+#auditioned b {
+  color: #9fe4d1;
+  font-weight: 550;
+}
+#performanceListen audio,
+#auditioned audio,
+.scoreDetail audio {
+  height: 34px;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  margin-top: 6px;
+}
+#modal:has(#rehearsalSave) {
+  width: min(540px, 95vw);
+}
+.rehearsalIntro,
+#auditioned:not(:empty) {
+  font-size: 13px;
+  line-height: 1.75;
+  color: var(--sub);
+}
+.rehearsalIntro b {
+  color: var(--fg);
+  font-weight: 520;
+}
+.rehearsalIntro p {
+  margin: 4px 0 14px;
+}
+#moodOptions {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+#moodOptions button[aria-pressed='true'],
+.scoreHeader button[aria-pressed='true'] {
+  background: #4b3428;
+  color: #ffc8a6;
+  border-color: #9c5737;
+}
+#rehearsalLine,
+#rehearsalUse {
+  margin-top: 10px;
+}
+#rehearsalSave {
+  margin-top: 4px;
+}
+#modal:has(#rehearsalSave) .vFields {
+  margin: 15px 0;
+  grid-template-columns: minmax(0, 1.5fr) minmax(108px, 1fr);
+}
+#modal:has(#rehearsalSave) .vFields label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+#modal:has(#rehearsalSave) input {
+  min-width: 0;
+  width: 100%;
+}
+#takeAssessment:not(:empty),
+#batchAssessment:not(:empty) {
+  margin-block: 13px 5px;
+  border-block: 1px solid var(--edge);
+  padding-block: 9px;
+}
+.scoreHeader {
+  display: flex;
+  gap: 6px 9px;
+  flex-wrap: wrap;
+  align-items: center;
+  font-size: 12px;
+  color: var(--sub);
+}
+.scoreHeader b,
+.scoreDetail b {
+  font-size: 13px;
+  color: var(--fg);
+  font-weight: 550;
+}
+.scoreHeader .assessmentCount {
+  margin-right: auto;
+}
+.scorePair {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 225px), 1fr));
+}
+.compareWho {
+  min-width: 0;
+  margin-top: 6px;
+}
+.compareWho strong {
+  font: 12px var(--mono);
+  color: #a2dac8;
+}
+.scoreDetail p {
+  margin: 8px 0 0;
+  color: var(--sub);
+  font-size: 12px;
+}
+.scoreDetail p.warn {
+  color: #ffba83;
+}
+.scoreDetail a {
+  font-size: 12px;
+  color: var(--hot);
+}
+.scoreHelp,
+.voicePage details.scoreHelp {
+  margin-top: 4px;
+}
+.scoreHelp p,
+.scoreHelp summary {
+  font-size: 12px;
+  color: var(--sub);
+}
+.scoreWait {
+  font-size: 12px;
+  color: #a2dac8;
+}
+.batchTake:has([data-verdict]) {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 1px;
+}
+.batchTake [data-verdict] {
+  grid-column: 1/-1;
+  font-size: 11px;
+  min-height: 23px;
+  color: #9edaca;
+  background: #202b28;
+}
+.batchTake [data-verdict='preset'] {
+  color: var(--sub);
+  background: #292b2f;
+}
+.batchTake [data-verdict].needsReview {
+  color: #ffba83;
+  background: #392b21;
+}
+.batchTake [data-verdict][aria-pressed='true'] {
+  outline: 1px solid currentColor;
+}
+@media (max-width: 450px) {
+  .pronRow {
+    grid-template-columns: minmax(0, 1fr) minmax(106px, 1fr);
+  }
+  #referenceTiming .vLine button svg {
+    display: none;
+  }
+  .scoreHeader {
+    gap: 5px;
+  }
+  .scoreDetail {
+    padding: 8px;
+  }
+}

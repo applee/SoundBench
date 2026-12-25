@@ -6,6 +6,7 @@ function referenceAudio(id) {
 
 function displaySource() {
   const ref = actor?.reference;
+  showPerformances();
   for (const id of ['emotion', 'pace', 'direction']) $(id).closest('label').hidden = !!ref;
   $('referenceTiming').hidden = !ref;
   $('presetTip').hidden = !!ref;
@@ -18,7 +19,7 @@ function displaySource() {
     $('pinnedVoice').textContent = '样声缺失或损坏，请从备份恢复，或编辑音色另存新版本。';
     $('pinnedVoice').classList.add('error');
   } else $('pinnedVoice').classList.remove('error');
-  if (ref && !narration()) $('script').placeholder = '输入台词，每行一句。沿用固定样声的语气。';
+  if (ref && !narration()) $('script').placeholder = '输入台词，每行一句。可在下方排练或选择情绪。';
   else drawType();
 }
 

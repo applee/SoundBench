@@ -32,6 +32,8 @@ ALIASES = {
     "情绪": "emotion",
     "语速": "pace",
     "表演指令": "direction",
+    "读音": "pronunciation",
+    "表演样声": "performance",
     "分段": "split",
 }
 ALLOWED = set(ALIASES.values()) | {"profile"}
@@ -97,7 +99,7 @@ def line_id(raw):
     return name
 
 
-def _line(row, project, cast, seen, checked):
+def _line(row, project, cast, seen, checked, db):
     if isinstance(row, str):
         raise ValueError(row)
     code = line_id(row.get("line_id"))
@@ -137,7 +139,10 @@ def _line(row, project, cast, seen, checked):
     if "pause_ms" in args:
         args["pause_ms"] = _integer(args["pause_ms"], 0, 3000, "段间停顿")
     args.update(project=project, task=task, profile=actor["id"])
-    spec = speech.prepare(actor, args)
+    selected = voice_refs.acting(db, project, actor, args)
+    spec = speech.prepare(actor, selected)
+    if "performance" in selected:
+        args["performance"] = selected["performance"]["id"]
     seed = (
         _integer(row["seed"], 0, 2**32 - 1, "种子") if "seed" in row else int(fingerprint(code)[:8], 16)
     )
@@ -150,6 +155,16 @@ def _line(row, project, cast, seen, checked):
         version=actor["version"],
         prompt=spec["prompt"],
         caption=spec["caption"],
+        **(
+            dict(
+                performance=args["performance"],
+                emotion=selected["emotion"],
+                performance_sha256=selected["performance"]["record_sha256"],
+            )
+            if "performance" in args
+            else {}
+        ),
+        **{k: spec["speech"][k] for k in ("pronunciation",) if k in spec["speech"]},
         scene=spec["speech"]["scene"],
         task=task,
         count=count,
@@ -173,7 +188,7 @@ def _compile(db, data):
         if i > MAX_ROWS:
             raise ValueError(f"每批最多 {MAX_ROWS} 行，请拆分剧本")
         try:
-            row, args = _line(record, project, cast, seen, checked)
+            row, args = _line(record, project, cast, seen, checked, db)
             slug = row["model"]
             if slug not in engines:
                 engines[slug] = models.inspect(slug)
@@ -309,6 +324,10 @@ def _summary(jobs, details=True):
                 profile=p["id"],
                 version=p["version"],
                 prompt=cur["prompt"],
+                caption=cur["caption"],
+                emotion=cur["speech"]["emotion"],
+                performance=cur["speech"].get("performance", {}).get("id", ""),
+                pronunciation=cur["speech"].get("pronunciation", ""),
                 scene=cur["speech"]["scene"],
                 task=cur["task"],
                 seed=original["seed"],
@@ -408,7 +427,10 @@ def _check_take(db, batch, row, index, uid):
             or meta["position"] != row["position"]
             or item["project"] != batch["project"]
             or item["seed"] != (row["seed"] + index) % 2**32
-            or item["speech"]["profile"] != job["speech"]["profile"]
+            or any(
+                item["speech"].get(k) != job["speech"].get(k)
+                for k in ("profile", "performance", "emotion", "pronunciation", "pace", "direction")
+            )
             or any(item[k] != job[k] for k in ("model", "revision", "prompt", "caption", "task"))
         ):
             raise ValueError("录音与台词批次不匹配")
@@ -483,6 +505,10 @@ def export(db, project, uid, choices):
                                 speaker=p["speaker"],
                                 reference_sha256=p.get("reference", {}).get("sha256"),
                                 scene=meta["scene"],
+                                emotion=meta["emotion"],
+                                performance=meta.get("performance", {}).get("id"),
+                                performance_sha256=meta.get("performance", {}).get("sha256"),
+                                pronunciation=meta.get("pronunciation", ""),
                                 **{
                                     k: item[k]
                                     for k in (

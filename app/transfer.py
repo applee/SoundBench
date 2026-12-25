@@ -12,7 +12,7 @@ from graphlib import CycleError, TopologicalSorter
 from hashlib import sha256
 from pathlib import Path
 
-from . import dsp, models, speech, speech_output, voice_batches, voice_refs
+from . import dsp, models, speech, speech_output, voice_assessment, voice_batches, voice_refs
 from .config import HOME, exclusive_workspace, outside_code, require_workspace
 from .delivery import check_packages
 from .projects import Projects
@@ -114,6 +114,8 @@ def verify(db):
     voice_errors, voice_exports = speech_output.verify(db)
     batch_errors, batches, deliveries = voice_batches.verify(db)
     voice_errors.extend(batch_errors)
+    assessment_errors, assessments = voice_assessment.verify(db)
+    voice_errors.extend(assessment_errors)
     errors = (
         db.warnings[:]
         + db.production.verify()
@@ -126,10 +128,17 @@ def verify(db):
     refs = 0
     for project in db.registry.by_id.values():
         try:
-            refs += len(voice_refs.listing(db, project, check=True))
+            samples = voice_refs.listing(db, project, check=True)
+            refs += len(samples)
             profiles[db.registry.pid(project)] = {
                 row["id"]: row for row in speech.profiles(db, project)
             }
+            for guide in samples:
+                if guide["origin"] == "rehearsal":
+                    owner = profiles[db.registry.pid(project)].get(guide["profile"])
+                    if not owner:
+                        raise ValueError("表演样声对应的音色版本不存在")
+                    voice_refs.performance_link(guide, owner)
             for actor in profiles[db.registry.pid(project)].values():
                 if actor.get("reference"):
                     voice_refs.resolve(db.root, actor)
@@ -144,11 +153,18 @@ def verify(db):
             try:
                 pid = db.registry.pid(job["project"])
                 speech.check_job(job, pid, profiles[pid])
+                if "performance" in job["speech"]:
+                    voice_refs.for_render(db.root, job["speech"])
             except (ValueError, KeyError, TypeError) as exc:
                 errors.append(f"配音任务异常 {job['id']} · {exc}")
     for asset, item in db.items.items():
         if "speech" in item:
             profile = item["speech"]["profile"]
+            if "performance" in item["speech"]:
+                try:
+                    voice_refs.for_render(db.root, item["speech"])
+                except (ValueError, KeyError, TypeError, OSError) as exc:
+                    errors.append(f"{asset} 表演样声异常 · {exc}")
             if profiles.get(item["project_id"], {}).get(profile["id"]) != profile:
                 errors.append(f"{asset} 引用的音色版本缺失或已变化")
         if digest(db.source(asset)) != item["sha256"]:
@@ -197,6 +213,7 @@ def verify(db):
         voice_references=refs,
         voice_batches=batches,
         voice_deliveries=deliveries,
+        voice_assessments=assessments,
         fts5=db.index.fts,
     )
 

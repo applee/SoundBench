@@ -148,6 +148,13 @@ class ServiceTests(WorkspaceTest):
         script = ("行长来了。", "--profile", v["id"], "--project", "甲", "--task", "narration")
         plan = self.cli("voice", "plan", *script)
         self.assertEqual(plan["caption"], "航掌来了。")
+        directed = self.cli("voice", "plan", *script, "--pronunciation", "行#1=xing2;长=chang2")
+        self.assertEqual(directed["caption"], "型常来了。")
+        self.assertEqual(directed["prompt"], "行长来了。")
+        self.get(
+            "voices/rehearse", post=dict(project="甲", profile=v["id"], emotion="激昂"), status=400
+        )
+        self.get("voices/assess", post=dict(project="甲", item="f" * 20), status=400)
         self.assertEqual(plan["speech"]["scene"], "旁白")
         self.command("soundbench", "generate", *script, ok=False)
         self.get(

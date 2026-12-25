@@ -83,6 +83,8 @@ function production(it) {
         p = s.profile;
       content += `<dl>${rowValue('音色版本', p.name + ' · v' + p.version + ' · ' + (p.reference?.label || p.speaker))}${rowValue('用途', s.scene)}
       ${p.reference ? rowValue('固定声线', p.reference.sha256.slice(0, 12)) : rowValue('情绪与语速', s.emotion + ' · ' + s.pace)}${rowValue('分段', s.segments.length + ' 段 · 段间 ' + s.pause_ms + ' ms')}
+      ${s.performance ? rowValue('情绪表演', s.emotion) + rowValue('表演样声 ID', s.performance.id, true) : ''}
+      ${s.pronunciation ? rowValue('本句读音', s.pronunciation) : ''}
       ${s.instruct ? rowValue('表演指令', s.instruct) : ''}${it.voice_batch ? rowValue('台词编号', it.voice_batch.line_id) : ''}</dl>
       ${it.voice_batch ? `<a class="soft small" href="/voice?${esc(new URLSearchParams({ project: it.project, batch: it.voice_batch.id }))}">${icon('layers')}打开批量选版</a>` : ''}`;
     }

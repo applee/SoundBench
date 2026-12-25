@@ -278,6 +278,30 @@ async function test() {
     await $('#backStudio').click();
     await $('#taskMusic[aria-pressed="true"]').waitFor();
     assert.equal(await $('#dest').inputValue(), '舞台');
+    // Two independent browser contexts can fetch all voice scripts and styles at once.
+    const loadVoice = async () => {
+      const extra = await browser.newPage();
+      const failures = [];
+      extra.on('requestfailed', (r) => {
+        if (['script', 'stylesheet', 'document'].includes(r.resourceType()))
+          failures.push([r.url(), r.failure().errorText]);
+      });
+      try {
+        await extra.goto(url + 'voice', { timeout: 8000 });
+        await extra.waitForFunction(
+          () =>
+            typeof showPerformances === 'function' &&
+            typeof mountAssessment === 'function' &&
+            typeof openScriptBatch === 'function',
+          null,
+          { timeout: 4000 }
+        );
+        assert.deepEqual(failures, []);
+      } finally {
+        await extra.close();
+      }
+    };
+    await Promise.all([loadVoice(), loadVoice()]);
     await $('#taskVoice').click();
     await $('#newVoice:enabled').waitFor();
     assert.equal(await $('#voiceProject').inputValue(), '舞台');
@@ -312,12 +336,34 @@ async function test() {
       document.querySelector('#actorList [aria-pressed=true]')?.innerText.includes('引路人')
     );
     assert.equal(await $('#script').inputValue(), '');
+    await $('#script').fill('重兵突围，重整队伍。');
+    await $('#readingBox summary').click();
+    await $('[data-hint="重#1"]').selectOption('zhong4');
+    await $('[data-hint="重#2"]').selectOption('chong2');
+    await page.waitForFunction(() =>
+      document.querySelector('#plan').textContent.includes('众兵突围，虫整队伍。')
+    );
+    assert.equal(await $('#script').inputValue(), '重兵突围，重整队伍。');
+    assert.equal(await $('#pronunciation').inputValue(), '重#1=zhong4;重#2=chong2');
+    await $('#pronunciation').fill('重=zhong4');
+    assert.equal(await $('[data-hint="重#2"]').inputValue(), 'zhong4');
+    await $('[data-hint="重#2"]').selectOption('chong2');
+    assert.equal(await $('#pronunciation').inputValue(), '重#1=zhong4;重#2=chong2');
+    await $('#pronunciation').fill('重#3=chong2');
+    await $('#scriptIssue').waitFor();
+    assert(await $('#synthesize').isDisabled());
+    await $('#clearReadings').click();
     await $('#script').fill('左边是船坞。');
+    await $('#pronunciation').fill('船坞=船五');
+    await page.waitForFunction(() => document.querySelector('#plan').textContent.includes('左边是船五。'));
     await $('#actorList button').filter({ hasText: '守夜人' }).click();
     assert.equal(await $('#script').inputValue(), '城长到了。\n守住南门。');
     assert.equal(await $('#revision').inputValue(), initialVersion);
+    assert.equal(await $('#pronunciation').inputValue(), '');
     await $('#actorList button').filter({ hasText: '引路人' }).click();
     assert.equal(await $('#script').inputValue(), '左边是船坞。');
+    assert.equal(await $('#pronunciation').inputValue(), '船坞=船五');
+    assert.equal(await $('#openRehearsal').isVisible(), false);
     for (const width of [320, 390, 768, 1180, 1440]) {
       await page.setViewportSize({ width, height: 840 });
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'voice ' + width);
@@ -340,10 +386,11 @@ async function test() {
     await page.waitForFunction(() => document.querySelector('#batchCheck').innerText.includes('重复编号'));
     assert.match(await $('#batchCheck').innerText(), /找不到该角色/);
     assert(await $('#batchStart').isDisabled());
-    await $('#batchScript').fill('编号\t角色\t版本\t台词\nintro\t守夜人\t1\t城长到了。');
+    await $('#batchScript').fill('编号\t角色\t版本\t台词\t读音\nintro\t守夜人\t1\t城长到了。\t长=chang2');
     await $('#batchPlan').click();
     await $('#batchCheck .batchRow').waitFor();
     assert.match(await $('#batchCheck').innerText(), /守夜人.*v1/);
+    assert.match(await $('#batchCheck').innerText(), /城常到了/);
     assert(await $('#batchStart').isDisabled());
     for (const width of [320, 390, 768, 1440]) {
       await page.setViewportSize({ width, height: 840 });

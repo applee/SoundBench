@@ -59,7 +59,7 @@ def details(pkg):
             purpose={
                 catalog.TTS: "中文角色配音与分段旁白 · 9 种预设音色 · 24 kHz 单声道",
                 catalog.DESIGN: "根据文字设定设计原创样声 · 搭配 Base 固定角色声线",
-                catalog.CLONE: "从已选样声和逐字文本复用声线 · 合成中文对白与旁白",
+                catalog.CLONE: "固定角色声线 · 中文对白与旁白 · 情绪排练与声线对比",
             }[pkg.slug],
             runtime_issue=models.runtime_issue(),
             terms="Qwen3-TTS · 原模型与使用说明",

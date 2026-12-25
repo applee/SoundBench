@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 
 from . import dsp, models, prompts, voice_refs
@@ -110,13 +111,22 @@ class Manager:
         slug = CLONE if "reference" in spec["speech"]["profile"] else TTS
         return self.probe(slug, self.library.store.selected(slug), sample=spec)
 
+    def rehearse(self, data):
+        return voice_refs.rehearse(self, data)
+
     def design_voice(self, data):
         spec = voice_refs.design_spec(data)
         r = self.probe(DESIGN, self.library.store.selected(DESIGN), sample=spec)
         uid = ident(r["sample"].rsplit("/", 1)[-1])
         return voice_refs.designed(self.db, data, spec, self.sample(uid), r["revision"])
 
-    def probe(self, slug, slot, *, sample=None):
+    def assess(self, data):
+        from .voice_assessment import assess
+
+        return assess(self, data)
+
+    @contextmanager
+    def exclusive_probe(self):
         with self.db.lock:
             if (
                 self.runner.closing
@@ -127,15 +137,19 @@ class Manager:
                 raise ValueError("请等待生成或试音任务完成")
             self.runner.probing = True
         try:
+            yield
+        finally:
+            with self.db.lock:
+                self.runner.probing = False
+
+    def probe(self, slug, slot, *, sample=None):
+        with self.exclusive_probe():
             info = self.library.verify(slug, slot)
             if slug == AUX:
                 path = self.library.store.path(slug, slot)
                 phrase = "清晨，微风吹动湖边的树叶。"
                 return dict(info, prompt=phrase, caption=prompts._infer([phrase], path)[0])
             return dict(info, **self._audio(slug, slot, sample))
-        finally:
-            with self.db.lock:
-                self.runner.probing = False
 
     def _audio(self, slug, slot, sample=None):
         info = models.inspect(slug, slot=slot)

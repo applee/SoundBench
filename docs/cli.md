@@ -50,7 +50,7 @@ M=$(./soundbench import ./mix.wav --project 山谷 --title 石块落水 --usage 
 - 起止时间按秒，淡入淡出按毫秒。默认导出整段。已在“剧场”保存剪辑后，运行 `./soundbench export "$A" --project 剧场 --saved-edit`。命令中的显式参数会覆盖已存值。找不到剪辑就停止，避免误用整段。
 - `./soundbench evidence "$M" 0` 读取关联的第一份已归档文本。支持的序号见详情中的 `archived_refs`，从 0 开始。
 
-- 配音可用 `--character` 精确筛选角色名，`--profile` 指定音色版本 ID，`--scene` 筛选台词用途。按原文或实际读法查找时使用 `--field prompt`。
+- 配音可用 `--character` 精确筛选角色名，`--profile` 指定音色版本 ID，`--scene` 筛选台词用途。按原文或实际读法查找时使用 `--field prompt`。默认全文搜索也可查情绪名称、表演样声 ID 或读音设置，如 `jiang4`。
 
 ## 管理本机模型
 
@@ -117,6 +117,10 @@ M=$(./soundbench import ./mix.wav --project 山谷 --title 石块落水 --usage 
 
 用 `voice list` 查看预设、项目样声和版本，`voice save` 保存完整音色，`voice plan` 预览读法。`generate --task voice` 和 `generate --task narration` 接受 `--profile` 指定的版本，批次大小为 1–4。时长由朗读内容决定，无需设置时长、步数或英文输入。`voice export` 按素材 ID 输出原声、逐段 WAV、字幕与参数清单。`voice design` 生成样声，`voice reference` 保存有权使用的本项目原件和逐字稿，`voice save --reference` 绑定样声。`voice batch` 预检剧本，带 `--apply` 提交。`voice batches`、`status`、`cancel`、`retry` 和 `deliver` 用于批次管理和选版。参见[完整命令示例](voice.md)。
 
+- `voice list` 还会返回 `performances`、`rehearsals` 和 `polyphones`。用 `voice rehearse --profile 版本ID --emotion 紧迫 --project 海港` 排练。自定义情绪请附上单段示范台词。
+- `voice plan` 和 `generate` 可传 `--pronunciation '重#1=zhong4;重#2=chong2'`。固定角色用 `--performance 表演样声ID` 或唯一的 `--emotion 情绪名` 选定排练。
+- `voice assess --project 海港 --item 素材ID` 对比一条录音。换成 `--batch 批次ID` 对比整个已完成批次。加 `--saved` 只查询缓存，无结果时 `report` 为空。
+
 ## HTTP
 
 地址默认为 `http://127.0.0.1:8797`。浏览器应从相同来源调用。写操作需要 `X-SoundBench: 1` 和正确的 `Content-Type`。本机脚本建议先读取 `/api/ping`，并把返回的 `instance` 值放入 `X-SoundBench-Instance`。CLI 已做校验。实例检查用于识别工作区，不能当作用户认证。
@@ -134,6 +138,8 @@ M=$(./soundbench import ./mix.wav --project 山谷 --title 石块落水 --usage 
 | `POST /api/annotate` | `id`、`project`、`data`，仅替换提供的项目标注字段 |
 | `POST /api/preview`、`POST /api/export` | `id` 和 `settings`。试听返回 WAV，导出返回路径、摘要与实际设置 |
 | `GET /api/voices?project=Demo` | 当前项目的音色版本、支持的预设、情绪语速相关选项与语音模型状态 |
+| `POST /api/voices/rehearse` | `project`、`profile`、`emotion`，可选 `seed`、`prompt`。返回表演样声记录，仍通过样声接口试听 |
+| `POST /api/voices/assess` | `project` 和 `item` 或 `batch` 二选一。`saved=true` 只读查询。返回 `cached` 和 `report` |
 | `POST /api/voices/design` | `project`、`label`、`style`、`prompt`，可选 `seed`。返回含 ID 的原创样声记录 |
 | `POST /api/voices/reference` | `project`、`item`、`label`、`prompt`（逐字稿）、`rights`（授权记录）和布尔值 `consent=true` |
 | `GET /api/voices/reference/ID?project=Demo` | 当前项目的样声 WAV |
@@ -168,6 +174,6 @@ curl --fail --noproxy '*' 'http://127.0.0.1:8797/api/annotate' \
 
 生成请求接受 `prompt`，可加 `caption`、`project`、`collection`、`title`、`task`、`model`、`duration`、`count`、`seed`、`steps`。音乐任务还接受 `bpm`、`meter`、`structure`。
 
-[角色配音与语音旁白](voice.md)使用 `task=voice` 或 `task=narration`，传 `project`、音色版本 ID `profile` 和原文 `prompt`。可选 `scene`、`emotion`、`pace`、`direction`、`pause_ms` 和 `split`（`line` 或 `paragraph`）。绑定样声时省略 `emotion`、`pace`、`direction`。实际读法由角色词典生成，时长取决于朗读结果，不用传 `caption`、`duration` 或 `steps`。`GET /api/items` 支持按 `character`、`scene`、`profile` 和 `model` 过滤，模型可传完整 ID 或已支持的简称。
+[角色配音与语音旁白](voice.md)使用 `task=voice` 或 `task=narration`，传 `project`、音色版本 ID `profile` 和原文 `prompt`。可选 `scene`、`emotion`、`pace`、`direction`、`pause_ms` 和 `split`（`line` 或 `paragraph`）。固定声线省略 `pace`、`direction`。可用 `performance` 指定已排练的表演样声 ID 或用 `emotion` 指定唯一的排练名称。可选的 `pronunciation` 字符串优先于角色词典，时长取决于朗读结果，不用传 `caption`、`duration` 或 `steps`。`GET /api/items` 支持按 `character`、`scene`、`profile` 和 `model` 过滤，模型可传完整 ID 或已支持的简称。
 
 字符串查询参数需做 URL 编码。JSON 请求正文通常上限为 32 KiB，批量交付上限为 512 KiB，复听视频与 WAV 使用独立的二进制上传格式。大批历史关系建议使用[迁移清单](migration.md)。

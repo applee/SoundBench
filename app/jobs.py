@@ -158,7 +158,7 @@ class Runner:
         if mode in models.SPEECH.tasks:
             project = old["project"]
             if old.get("speech", {}).get("profile", {}).get("reference"):
-                voice_refs.resolve(self.db.root, old["speech"]["profile"])
+                voice_refs.for_render(self.db.root, old["speech"])
             speech.check_job(
                 old,
                 self.db.registry.pid(project),

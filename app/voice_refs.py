@@ -11,12 +11,23 @@ import numpy as np
 from scipy.signal import resample_poly
 
 from . import dsp
-from .model_catalog import DESIGN, builtin
+from .model_catalog import CLONE, DESIGN, builtin
 from .production import as_record, fingerprint, folder, publish, seal, subdirs, unseal
 from .records import SCHEMA, category, digest, directory, ident, key, numeric, safe_path
 
 RATE = 24000
 ROOT = "voice-references"
+
+# These short rehearsal lines are spoken by the original actor. They are never
+# appended to the user's text or sent as a Base model instruction.
+REHEARSALS = {
+    "激昂": "杀！杀！杀！冲啊！杀啊！弟兄们，快跟我上啊！",
+    "紧迫": "箭来了！快，快，快！快举盾！敌人在山上！",
+    "愤怒": "大胆！你敢再说一遍？给我拿下！来人！",
+    "轻声": "嘘，小点声。不要惊动他们，跟我走，快。",
+    "低落": "他走了。只剩下我一个人了。回不去了……",
+    "欣喜": "哈哈哈哈！真是太好了！我们赢了！哈哈哈哈！",
+}
 
 
 def _line(value, limit):
@@ -60,7 +71,7 @@ def _read(path, pid, *, check=True):
             row["schema"] != SCHEMA
             or ident(row["id"]) != path.name
             or row["project_id"] != pid
-            or row["origin"] not in ("design", "library")
+            or row["origin"] not in ("design", "library", "rehearsal")
             or not wav.is_file()
             or not re.fullmatch("[0-9a-f]{64}", row["sha256"])
         ):
@@ -75,6 +86,20 @@ def _read(path, pid, *, check=True):
                 "[0-9a-f]{40}", row["revision"]
             ):
                 raise ValueError("设计模型修订异常")
+        elif row["origin"] == "rehearsal":
+            ident(row["profile"])
+            _line(row["emotion"], 24)
+            _line(row["script"], 72)
+            if row["tail_pad_ms"] not in (0, 160):
+                raise ValueError("表演样声补白记录不符")
+            numeric(row["seed"], 0, 2**32 - 1, "种子", True)
+            if (
+                row["emotion"] == "随样声"
+                or row["model"] != builtin(CLONE).repo
+                or not re.fullmatch("[0-9a-f]{40}", row["revision"])
+                or not re.fullmatch("[0-9a-f]{64}", row["source_sha256"])
+            ):
+                raise ValueError("表演样声来源不完整")
         else:
             ident(row["item"])
             _line(row["rights"], 220)
@@ -130,17 +155,107 @@ def bind(db, project, data):
     if data.get("speaker", "reference") != "reference":
         raise ValueError("预设音色与样声只能选择一种")
     row, _ = _sample(db, project, data["reference"])
+    if row["origin"] == "rehearsal":
+        raise ValueError("表演样声只能供原音色版本使用")
     return dict(data, speaker="reference", reference=_link(row))
 
 
-def resolve(root, profile):
-    pid = profile["project_id"]
+def _source(root, pid, uid):
     base = safe_path(safe_path(root, "projects"), ident(pid) if pid else "common")
+    return _read(safe_path(safe_path(base, ROOT), ident(uid)), pid)
+
+
+def resolve(root, profile):
     ref = profile["reference"]
-    row, path = _read(safe_path(safe_path(base, ROOT), ident(ref["id"])), pid)
-    if _link(row) != ref:
+    row, path = _source(root, profile["project_id"], ref["id"])
+    if row["origin"] == "rehearsal" or _link(row) != ref:
         raise ValueError("样声或逐字稿已变化，请核对角色版本")
     return path, row["prompt"]
+
+
+def performance_link(row, profile):
+    if (
+        row["origin"] != "rehearsal"
+        or row["profile"] != profile["id"]
+        or row["project_id"] != profile["project_id"]
+        or row["source_sha256"] != profile.get("reference", {}).get("sha256")
+    ):
+        raise ValueError("表演样声与角色版本不匹配")
+    return dict(_link(row), profile=profile["id"], emotion=row["emotion"])
+
+
+def acting(db, project, profile, data):
+    """Accept a project-owned ID or one unambiguous emotion. Never accept a client snapshot."""
+    uid = data.get("performance")
+    emotion = data.get("emotion", "随样声")
+    if "performance" not in data:
+        if not profile.get("reference") or emotion == "随样声":
+            return data
+        matches = [
+            r
+            for r in listing(db, project, errors={})
+            if r.get("profile") == profile["id"] and r.get("emotion") == emotion
+        ]
+        if len(matches) != 1:
+            raise ValueError("请先为此音色排练该情绪。有多个同名版本时请指定表演样声 ID")
+        uid = matches[0]["id"]
+    row, _ = _sample(db, project, uid)
+    link = performance_link(row, profile)
+    if "emotion" in data and emotion != link["emotion"]:
+        raise ValueError("情绪与表演样声不一致")
+    return dict(data, performance=link, emotion=link["emotion"])
+
+
+def for_render(root, meta):
+    """Always check the original before using a derived performance."""
+    profile = meta["profile"]
+    original = resolve(root, profile)
+    ref = meta.get("performance")
+    if ref is None:
+        return original
+    row, path = _source(root, profile["project_id"], ref["id"])
+    if performance_link(row, profile) != ref or row["emotion"] != meta["emotion"]:
+        raise ValueError("表演样声或逐字稿已改变")
+    return path, row["prompt"]
+
+
+def rehearse(manager, data):
+    from . import speech
+
+    if set(data) - {"project", "profile", "emotion", "seed", "prompt"}:
+        raise ValueError("排练只接受项目、音色版本、情绪、示范台词和种子")
+    project = category(data.get("project", ""))
+    emotion = _line(data.get("emotion"), 24)
+    if emotion == "随样声":
+        raise ValueError("请填写具体的表演情绪")
+    prompt = _line(data.get("prompt", REHEARSALS.get(emotion)), 72)
+    seed = numeric(data.get("seed", 71), 0, 2**32 - 1, "种子", True)
+    request = dict(project=project, task="voice", profile=data.get("profile"), prompt=prompt)
+    spec = speech.plan(manager.db, request)
+    actor = spec["speech"]["profile"]
+    if not actor.get("reference"):
+        raise ValueError("请选用固定声线。预设音色可直接填写表演指令")
+    if len(spec["speech"]["segments"]) != 1 or len(spec["caption"]) > 72:
+        raise ValueError("示范台词请控制在 72 字以内的单段")
+    spec.update(seed=seed)
+    info = manager.probe(CLONE, manager.library.store.selected(CLONE), sample=spec)
+    uid = ident(info["sample"].rsplit("/", 1)[-1])
+    resolve(manager.db.root, actor)
+    return _publish(
+        manager.db,
+        dict(project=project, label=f"{actor['name']} · {emotion}", prompt=spec["caption"]),
+        manager.sample(uid),
+        dict(
+            origin="rehearsal",
+            model=builtin(CLONE).repo,
+            revision=info["revision"],
+            profile=actor["id"],
+            source_sha256=actor["reference"]["sha256"],
+            script=spec["prompt"],
+            emotion=emotion,
+            seed=seed,
+        ),
+    )
 
 
 def stage_preview(root, target, profile):
@@ -154,12 +269,22 @@ def stage_preview(root, target, profile):
         shutil.copyfile(safe_path(src.parent, part), dest / part)
 
 
+def _rehearsal_pad(mono):
+    # A guide ending in speech can leak its last syllable into the next take.
+    # Preserve every sample and the 20 s limit. Check the last six 10 ms frames.
+    tail = mono[-1440:].reshape(-1, 240)
+    exposed = np.mean(tail**2, axis=1).max() > 10 ** (-36 / 10)
+    return 160 if exposed and len(mono) + 3840 <= 20 * RATE else 0
+
+
 def _publish(db, data, source, details):
     project = category(data.get("project", ""))
     label = _line(data.get("label"), 60)
     transcript = _line(data.get("prompt"), 180)
     with source.open("rb") as stream:
-        _, _, rate, _, frames = dsp._header(stream)
+        kind, bits, rate, channels, frames = dsp._header(stream)
+        if details["origin"] == "rehearsal" and (kind, bits, rate, channels) != (1, 16, RATE, 1):
+            raise ValueError("排练需 24 kHz 单声道 PCM16 录音")
         numeric(frames / rate, 3, 20, "样声时长（秒），请使用 3–20 秒的独立人声")
     rate, sound = dsp._read(source)
     mono = sound.mean(axis=1)
@@ -167,16 +292,23 @@ def _publish(db, data, source, details):
         mono = resample_poly(mono, RATE, rate)
     if not np.isfinite(mono).all() or np.std(mono) < 0.0001:
         raise ValueError("样声过轻或没有有效声音")
+    pad = 0
+    if details["origin"] == "rehearsal":
+        pad = _rehearsal_pad(mono)
+        details = dict(details, tail_pad_ms=pad)
     with db.lock:
         db.enroll(project)
         parent = folder(db, project, ROOT, write=True)
         uid = key()
         with publish(parent, uid) as dest:
             path = dest / "sample.wav"
-            if details["origin"] == "design":
+            if details["origin"] in ("design", "rehearsal") and not pad:
                 shutil.copyfile(source, path)
             else:
-                pcm = np.rint(mono * (32767 / max(1, float(np.max(np.abs(mono)))))).astype("<i2")
+                if pad:
+                    pcm = np.pad((mono * 32768).astype("<i2"), (0, pad * RATE // 1000))
+                else:
+                    pcm = np.rint(mono * (32767 / max(1, float(np.max(np.abs(mono)))))).astype("<i2")
                 with wave.open(str(path), "wb") as w:
                     w.setparams((1, 2, RATE, len(pcm), "NONE", ""))
                     w.writeframes(pcm.tobytes())
@@ -187,7 +319,7 @@ def _publish(db, data, source, details):
                     label=label,
                     prompt=transcript,
                     sha256=digest(path),
-                    duration=len(mono) / RATE,
+                    duration=(len(mono) + pad * RATE // 1000) / RATE,
                     **details,
                 )
             )

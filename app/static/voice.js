@@ -17,6 +17,8 @@ const choices = (values) => values.map((v) => option(v, v)).join('');
 const profileFields = ['emotion', 'pace'];
 const scriptFields = [
   'script',
+  'pronunciation',
+  'performance',
   'scene',
   'split',
   'takeName',
@@ -192,6 +194,8 @@ function blankScript() {
     scene: bank.scenes[0],
     split: 'line',
     script: '',
+    pronunciation: '',
+    performance: '',
     takeName: '',
     direction: '',
     groupName: '',
@@ -447,12 +451,17 @@ function lineData() {
     task,
     profile: actor?.id,
     prompt: $('script').value,
+    pronunciation: $('pronunciation').value,
     direction: actor?.reference ? '' : $('direction').value,
     scene: narration() ? '旁白' : $('scene').value,
     split: narration() ? $('split').value : 'line',
     pause_ms: $('pauseMs').valueAsNumber,
     pace: actor?.reference ? '自然' : $('pace').value,
-    emotion: actor?.reference ? '随样声' : $('emotion').value.trim() || actor?.emotion,
+    ...(actor?.reference
+      ? $('performance').value
+        ? { performance: $('performance').value }
+        : {}
+      : { emotion: $('emotion').value.trim() || actor?.emotion }),
   };
   return data;
 }
@@ -473,6 +482,9 @@ function schedulePlan() {
   $('splitHint').textContent = (byParagraph ? '空行分段，段内连读' : '换行分段') + ' · 长句自动拆分';
   $('scriptIssue').hidden = true;
   $('plan').replaceChildren();
+  drawReadings();
+  drawPerformance();
+  $('spokenPreview').textContent = '';
   $('actualDirection').textContent = '';
   $('showPlan').disabled = empty || !actor;
   if (empty || !actor) {
@@ -487,7 +499,10 @@ function schedulePlan() {
       const s = ready.speech;
       $('actualDirection').textContent = s.instruct
         ? '实际指令 · ' + s.instruct
-        : '固定样声 · ' + actor.reference.label;
+        : s.performance
+          ? '表演样声 · ' + s.performance.label + ' · ' + s.performance.id
+          : '固定样声 · ' + actor.reference.label;
+      $('spokenPreview').textContent = '送入模型 · ' + ready.caption;
       $('splitHint').textContent = `${s.segments.length} 段 · ${byParagraph ? '段内连读' : '换行分段'}`;
       $('plan').innerHTML = s.segments
         .map(
@@ -504,7 +519,17 @@ function schedulePlan() {
     }
   }, 175);
 }
-for (const id of ['script', 'scene', 'split', 'emotion', 'pace', 'direction', 'pauseMs'])
+for (const id of [
+  'script',
+  'pronunciation',
+  'performance',
+  'scene',
+  'split',
+  'emotion',
+  'pace',
+  'direction',
+  'pauseMs',
+])
   $(id).oninput = schedulePlan;
 click('showPlan', () => {
   $('plan').hidden = !$('plan').hidden;

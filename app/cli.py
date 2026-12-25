@@ -237,6 +237,14 @@ def add_model_commands(commands):
 
 def voice_command(args):
     op = args.operation
+    if op == "assess":
+        return request("voices/assess", options(args, "project", "item", "batch", "saved"), timeout=660)
+    if op == "rehearse":
+        return request(
+            "voices/rehearse",
+            options(args, "project", "profile", "emotion", "prompt", "seed"),
+            timeout=360,
+        )
     if op == "design":
         return request(
             "voices/design", options(args, "project", "label", "style", "prompt", "seed"), timeout=360
@@ -284,6 +292,8 @@ def voice_command(args):
                 "emotion",
                 "scene",
                 "direction",
+                "pronunciation",
+                "performance",
                 "pause_ms",
                 "split",
             ),
@@ -306,6 +316,8 @@ def add_line_options(cmd):
     cmd.add_argument("--emotion", help="本次情绪，默认沿用音色")
     cmd.add_argument("--pace", choices=("自然", "从容", "急促"), help="语速表演指令")
     cmd.add_argument("--direction", help="本次的补充表演指令")
+    cmd.add_argument("--performance", help="本音色排练的表演样声 ID")
+    cmd.add_argument("--pronunciation", help="本句读音，如 行#1=hang2;行#2=xing2 或 原词=同音字")
     cmd.add_argument("--split", choices=("line", "paragraph"), help="按换行或空行分段，空行仅限旁白")
     cmd.add_argument("--pause-ms", type=int, help="段间额外静音，0–3000 毫秒")
 
@@ -320,6 +332,18 @@ def add_voice_commands(commands):
     kind = save.add_mutually_exclusive_group(required=True)
     kind.add_argument("--speaker", help="预设标识，见 voice list")
     kind.add_argument("--reference", help="本项目样声 ID，将使用 Base 克隆")
+    assess = subs.add_parser("assess", help="本机对比固定声线与其他角色，保存评估报告")
+    subject = assess.add_mutually_exclusive_group(required=True)
+    subject.add_argument("--item", help="录音 ID")
+    subject.add_argument("--batch", help="完整台词批次 ID")
+    assess.add_argument("--project", default="")
+    assess.add_argument("--saved", action="store_true", help="仅查找已有报告")
+    rehearse = subs.add_parser("rehearse", help="用本角色先读示范台词，存为可复用的表演样声")
+    rehearse.add_argument("--project", default="")
+    rehearse.add_argument("--profile", required=True)
+    rehearse.add_argument("--seed", type=int)
+    rehearse.add_argument("--emotion", required=True)
+    rehearse.add_argument("prompt", nargs="?", help="示范句，内置情绪可以省略")
     design = subs.add_parser("design", help="用文字设定生成并保存原创样声")
     design.add_argument("--style", required=True)
     design.add_argument("--seed", type=int)
@@ -526,6 +550,8 @@ def run(args):
                 "emotion",
                 "pace",
                 "direction",
+                "pronunciation",
+                "performance",
                 "scene",
                 "pause_ms",
                 "split",

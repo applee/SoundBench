@@ -13,7 +13,7 @@ from itertools import pairwise
 from .records import directory, key, numeric, safe_path, text
 from .speech import search_terms
 
-VERSION = 8
+VERSION = 9
 HAN = re.compile(r"[\u3400-\u9fff\uf900-\ufaff]")
 DDL = """
 CREATE TABLE assets (

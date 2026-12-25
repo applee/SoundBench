@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from collections import defaultdict
 
-from . import models, voice_refs
+from . import models, pronunciation, voice_refs
 from .model_catalog import CLONE, DESIGN, TTS
 from .production import folder, seal, unseal
 from .records import SCHEMA, category, ident, key, now, numeric, safe_path, text
@@ -37,6 +37,8 @@ LINE_FIELDS = {
     "pace",
     "scene",
     "direction",
+    "pronunciation",
+    "performance",
     "split",
 }
 GENERATION_FIELDS = {"title", "collection", "seed", "count", "model"}
@@ -190,23 +192,22 @@ def bank(db, project):
         profiles=actors,
         speakers=SPEAKERS,
         paces=PACES,
+        polyphones=pronunciation.POLYPHONES,
         scenes=SCENES,
         limits=LIMITS,
         max_segments=MAX_SEGMENTS,
         model=models.inspect(TTS),
         design=models.inspect(DESIGN),
         clone=models.inspect(CLONE),
-        references=references,
+        references=[r for r in references if r["origin"] != "rehearsal"],
+        performances=[r for r in references if r["origin"] == "rehearsal"],
+        rehearsals=voice_refs.REHEARSALS,
         reference_errors=errors,
     )
 
 
-def _chunks(line, rules):
-    # Match each original word once. Never re-apply a reading inside its replacement
-    # or split a matched proper name across two utterances.
-    pattern = "|".join(map(re.escape, sorted(rules, key=len, reverse=True)))
-    words = re.findall(pattern + "|.", line, flags=re.DOTALL) if pattern else line
-    atoms = [(k, "" if k == "\n" else rules.get(k, k)) for k in words]
+def _chunks(line, rules, offset, hints):
+    atoms = list(pronunciation.atoms(line, offset, rules, hints))
     while atoms:
         width = 0
         stop = natural = 0
@@ -250,8 +251,13 @@ def prepare(profile, data):
     lines = re.split(r"\n[ 　]*\n(?:[ 　]*\n)*", prompt) if paragraphs else prompt.split("\n")
     cues = []
     spoken = []
+    control, hints = pronunciation.compile_rules(prompt, data.get("pronunciation", ""))
+    cursor = 0
     for index, line in enumerate(lines, 1):
-        chunks = list(_chunks(line.strip(), profile["readings"])) if line.strip() else []
+        clean = line.strip()
+        start = prompt.index(clean, cursor)
+        cursor = start + len(clean)
+        chunks = list(_chunks(clean, profile["readings"], start, hints)) if clean else []
         cues.extend(dict(part, line=index) for part in chunks)
         spoken.append("".join(c["spoken"] for c in chunks))
     if not 1 <= len(cues) <= MAX_SEGMENTS:
@@ -260,9 +266,26 @@ def prepare(profile, data):
     tone = "以旁白的口吻叙述" if narration else "像角色在现场说话"
     parts = [profile["style"], f"{tone}，情绪{emotion}，语速{pace}", direction]
     instruction = "。".join(s.rstrip("。") for s in parts if s) + "。"
+    if "performance" in data:
+        guide = data["performance"]
+        if (
+            not profile.get("reference")
+            or not isinstance(guide, dict)
+            or set(guide) != {"id", "label", "sha256", "record_sha256", "profile", "emotion"}
+            or ident(guide["profile"]) != profile.get("id")
+            or not ident(guide["id"])
+            or guide["emotion"] != emotion
+            or emotion == "随样声"
+            or not _plain(guide["label"], 60)
+            or not all(
+                isinstance(guide[k], str) and re.fullmatch("[0-9a-f]{64}", guide[k])
+                for k in ("sha256", "record_sha256")
+            )
+        ):
+            raise ValueError("表演样声记录不匹配")
     if profile.get("reference"):
-        if emotion != "随样声" or pace != "自然" or direction:
-            raise ValueError("克隆模式沿用样声，不支持单独设置情绪、语速或表演指令")
+        if (emotion != "随样声" and "performance" not in data) or pace != "自然" or direction:
+            raise ValueError("请使用匹配的表演样声，固定声线不接受语速或自由表演指令")
         instruction = ""
     meta = dict(
         profile=profile,
@@ -276,6 +299,10 @@ def prepare(profile, data):
         language="chinese",
         segments=cues,
     )
+    if "performance" in data:
+        meta["performance"] = data["performance"]
+    if control:
+        meta["pronunciation"] = control
     return dict(task=task, prompt=prompt, caption=caption, speech=meta)
 
 
@@ -302,7 +329,7 @@ def plan(db, data):
         raise ValueError("所选音色版本不属于当前项目")
     if profile.get("reference"):
         voice_refs.resolve(db.root, profile)
-    return prepare(profile, data)
+    return prepare(profile, voice_refs.acting(db, project, profile, data))
 
 
 def check_job(job, project_id, profiles_by_id):
@@ -336,6 +363,8 @@ def search_terms(item):
             item.get("voice_batch", {}).get("name", ""),
             f"v{p['version']}",
             s["scene"],
+            s.get("performance", {}).get("id", ""),
+            s.get("pronunciation", ""),
             s["emotion"],
             s["pace"],
             s["instruct"],

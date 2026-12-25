@@ -97,7 +97,7 @@ workspace/
 
 ## 备份、恢复和回退
 
-从早期 SoundBench 版本升级时，先用原版执行下方的停服、检查和备份步骤，再更新代码并启动。首次加载会自动重建过期索引。v0.6 保留既有音效、音乐、标注、任务、导出和本机模型目录。角色版本保存在项目的 `voices/`，分段交付在 `voice-exports/`，固定样声和逐字稿在 `voice-references/`，批量选版在 `voice-deliveries/`。逐行任务与素材保留批次及补录关系，以上内容都随工作区备份和恢复。`verify` 单列 `voice_versions`、`voice_exports`、`voice_references`、`voice_batches` 和 `voice_deliveries`。请保护完整备份中的声音、逐字稿和授权记录，交付音频时优先使用选版包。打开模型管理页无需重新登记或下载现有模型。需要回到早期版本时，把升级前备份恢复到独立目录。请勿让旧版直接编辑含新样声、台词批次、配音或长音乐的新工作区。
+从早期 SoundBench 版本升级时，先用原版执行下方的停服、检查和备份步骤，再更新代码并启动。首次加载会自动重建过期索引。v0.7 保留既有音效、音乐、标注、任务、导出和本机模型目录。角色版本保存在项目的 `voices/`，分段交付在 `voice-exports/`，原始及表演样声和逐字稿在 `voice-references/`，本地对比报告在 `voice-assessments/`，批量选版在 `voice-deliveries/`。逐行任务与素材保留批次及补录关系，以上内容都随工作区备份和恢复。`verify` 单列 `voice_versions`、`voice_exports`、`voice_references`、`voice_batches`、`voice_deliveries` 和 `voice_assessments`。`voice_references` 包含排练，旧录音无需补填情绪或读音，也不会自动评估。请保护完整备份中的声音、逐字稿和授权记录，交付音频时优先使用选版包。打开模型管理页无需重新登记或下载现有模型。需要回到早期版本时，把升级前备份恢复到独立目录。请勿让旧版直接编辑含新样声、台词批次、配音或长音乐的新工作区。
 
 检查、备份、恢复目标和重建索引均建议在对应工作区停止服务后操作。已运行的工作区由文件锁保护。备份目的地请使用新的空路径，重要备份应另外保存在独立介质上。
 
