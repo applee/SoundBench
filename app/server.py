@@ -1,4 +1,4 @@
-"""Local-only, same-origin workstation API. No remote paths or model downloads."""
+"""Local-only workstation API. Hub access requires an explicit model action."""
 
 import json
 import os
@@ -15,6 +15,7 @@ from urllib.parse import parse_qs, urlsplit
 from . import dsp, models
 from .config import HOME, HOST, PORT, RELEASE, exclusive_workspace, instance, model_info
 from .jobs import Runner, translate_prompt
+from .model_manager import Manager
 from .records import BASE, ident, text
 from .reviews import stream_range
 from .store import Studio
@@ -22,6 +23,9 @@ from .store import Studio
 ADDRESS = ("127.0.0.1", PORT)
 FILES = {
     "/": ("index.html", "text/html"),
+    "/models": ("models.html", "text/html"),
+    "/models.css": ("models.css", "text/css"),
+    "/models.js": ("models.js", "text/javascript"),
     "/app.js": ("app.js", "text/javascript"),
     "/style.css": ("style.css", "text/css"),
     "/icon.svg": ("icon.svg", "image/svg+xml"),
@@ -138,6 +142,16 @@ class Handler(BaseHTTPRequestHandler):
                 if "app" in info:
                     info.update(model=model_info(), instance=self.server.identity, release=RELEASE)
                 return self.send_data(info)
+            if route == "/api/model-manager":
+                return self.send_data(self.server.manager.listing())
+            if route.startswith("/api/model-manager/sample/"):
+                return self.media(
+                    self.server.manager.sample(route.removeprefix("/api/model-manager/sample/")),
+                    "audio/wav",
+                )
+            if route.startswith("/api/model-manager/jobs/"):
+                uid = ident(route.removeprefix("/api/model-manager/jobs/"))
+                return self.send_data(self.server.manager.transfers.get(uid))
             if route == "/api/models":
                 return self.send_data(models.inventory(db, arg("project"), verify=arg("verify") == "1"))
             if route == "/api/items":
@@ -274,6 +288,13 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(size))
             if not isinstance(data, dict):
                 raise ValueError("请提供对象参数")
+            if route == "/api/model-manager":
+                if self.headers.get("X-SoundBench-Instance") != self.server.identity:
+                    return self.send_data({"error": "请先刷新当前工作区"}, code=403)
+                try:
+                    return self.send_data(self.server.manager.action(data))
+                except OSError as exc:
+                    raise ValueError("模型目录不可用，请检查磁盘和读写权限") from exc
             if route == "/api/models/default":
                 return self.send_data(models.set_default(db, data))
             if route == "/api/retry":
@@ -351,6 +372,8 @@ class Handler(BaseHTTPRequestHandler):
                 if self.headers.get("X-SoundBench-Instance") != self.server.identity:
                     return self.send_data({"error": "请使用当前工作区的停止命令"}, code=403)
                 with db.lock:
+                    if runner.probing:
+                        raise ValueError("请等待模型测试完成")
                     if any(j["status"] in ["running", "queued"] for j in db.jobs.values()):
                         raise ValueError("还有生成任务，请等待或取消后再停止服务")
                     runner.closing = True
@@ -379,6 +402,7 @@ def main():
         httpd.identity = instance()
         httpd.studio = Studio(HOME)
         httpd.runner = Runner(httpd.studio)
+        httpd.manager = Manager(httpd.studio, httpd.runner)
         print("SoundBench http://" + HOST, flush=True)
 
         def stop(*_):
@@ -391,7 +415,10 @@ def main():
 
         signal.signal(signal.SIGTERM, stop)
         signal.signal(signal.SIGINT, stop)
-        httpd.serve_forever(0.15)
+        try:
+            httpd.serve_forever(0.15)
+        finally:
+            httpd.manager.transfers.close()
 
 
 if __name__ == "__main__":

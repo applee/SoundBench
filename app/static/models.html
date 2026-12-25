@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>模型管理 · SoundBench</title>
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/models.css" />
+    <script defer src="/core.js"></script>
+    <script defer src="/models.js"></script>
+  </head>
+  <body class="modelPage">
+    <header>
+      <div class="modelWrap modelBar">
+        <a href="/" class="brand"
+          ><img src="/icon.svg" width="34" height="34" alt="" />SoundBench <small>v0.4</small></a
+        >
+        <span class="spacer"></span>
+        <a id="backStudio" href="/"><i data-i="left"></i>返回工作台</a>
+      </div>
+    </header>
+    <main class="modelWrap">
+      <div class="modelHeading">
+        <div>
+          <h1>模型管理</h1>
+          <p>模型在本机运行。仅手动检查更新或确认下载时连接模型源。</p>
+        </div>
+        <button id="storage" disabled title="更改安装位置">
+          <i data-i="drive"></i>
+          <span
+            ><span class="diskLabel">安装位置 <b id="diskFree"></b></span
+            ><span id="storageLocation">正在读取本机目录…</span></span
+          >
+          <i data-i="right"></i>
+        </button>
+      </div>
+      <div role="alert" id="problem" hidden></div>
+      <section id="transfers" aria-label="进行中的安装" hidden></section>
+      <div class="modelColumns">
+        <aside aria-label="模型目录">
+          <div id="catalogue" aria-label="型号"></div>
+          <div id="past" hidden></div>
+        </aside>
+        <section id="modelDetails" aria-label="模型详情">
+          <div class="empty">正在读取模型…</div>
+        </section>
+      </div>
+      <p class="modelFoot">
+        <i data-i="info"></i>模型库由使用同一模型目录的工作区共享。项目的默认型号可在「生成音频」中单独设置。
+      </p>
+    </main>
+    <dialog id="modal" aria-labelledby="modalTitle">
+      <div class="modalHeading">
+        <h2 id="modalTitle"></h2>
+        <button id="close" class="icon" title="关闭"><i data-i="close"></i></button>
+      </div>
+      <div id="body"></div>
+    </dialog>
+    <div role="status" id="toast" hidden></div>
+  </body>
+</html>

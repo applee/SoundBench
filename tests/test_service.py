@@ -75,6 +75,44 @@ class ServiceTests(WorkspaceTest):
             self.assertEqual(r.status, status, msg=raw[:140])
             return json.loads(raw) if "json" in r.getheader("Content-Type", "") else raw
 
+    def test_model_manager_explicit_plans_instance_and_local_paths(self):
+        report = self.cli("model", "list")
+        self.assertEqual(len(report["models"]), 4)
+        self.assertEqual(report["jobs"], [])
+        self.assertFalse(any(r["versions"] for r in report["models"]))
+        plan = self.cli("model", "download", "small-sfx", "--activate")
+        self.assertEqual(plan["download_bytes"], plan["size"])
+        self.assertTrue(plan["activate"])
+        self.assertFalse((self.base / "none").exists())
+        self.assertEqual(self.get("model-manager")["jobs"], [])
+        self.command("soundbench", "model", "download", "small-sfx", "--apply", plan["token"], ok=False)
+        self.command("soundbench", "model", "install", "small-music", ".", ok=False)
+        self.command("soundbench", "model", "test", "medium", ok=False)
+        self.command("soundbench", "model", "use", "translation", "original", ok=False)
+        self.get("model-manager", post={"action": "check", "model": "medium"}, status=403)
+        headers = {
+            "X-SoundBench": "1",
+            "Content-Type": "application/json",
+            "X-SoundBench-Instance": self.get("ping")["instance"],
+        }
+        for data in [
+            dict(action="check", model="unknown"),
+            dict(action="start", model="medium"),
+            dict(action="pause", id=".."),
+            dict(action="storage", path="file:///bad"),
+            dict(action="verify", model="medium", slot="../"),
+            dict(action="plan", model="medium", mode="offline", source=""),
+        ]:
+            self.get("model-manager", post=data, headers=headers, status=400)
+        self.get("model-manager/sample/..", status=400)
+        self.assertFalse(self.get("model-manager")["jobs"])
+        other = self.base / "other"
+        other.mkdir()
+        self.assertEqual(self.cli("model", "storage", "other")["target"], str(other))
+        self.assertEqual(self.cli("model", "list")["target"], str(other))
+        self.assertEqual(self.cli("model", "storage", "--default")["target"], str(self.base / "none"))
+        self.assertEqual(self.cli("jobs"), [])
+
     def test_local_models_and_music_without_mlx(self):
         inv = self.cli("models", "--verify")
         self.assertFalse(any(m["available"] for m in inv["models"]))

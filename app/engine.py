@@ -18,7 +18,7 @@ def run():
     except ValueError as exc:
         print("JOB_ERROR " + json.dumps(str(exc)), flush=True)
         return
-    model = models.resolve(info["id"]).load()
+    model = models.resolve(info["id"]).load(info["slot"])
     for index in range(task["count"]):
         path = (HOME / "runtime") / (task["id"] + "-" + str(index) + ".wav")
         started = perf_counter()

@@ -75,6 +75,26 @@ class ModelTests(unittest.TestCase):
         )
         return folder
 
+    def test_switch_does_not_retarget_old_queue_or_retry(self):
+        from app.model_store import Store
+        from tests.test_packages import fake_package, materialize
+
+        a = self.runner.submit(self.req)
+        self.assertEqual(a["model_slot"], "original")
+        pkg, contents = fake_package(rev="e")
+        store = Store(self.data)
+        uid = "3" * 20
+        with store.writer():
+            materialize(store.stage(self.data, uid) / pkg.folder, contents)
+            store.publish(pkg, uid, self.data)
+            store.activate(pkg.slug, uid)
+        self.assertEqual(models.pin(a)["slot"], "original")
+        self.assertEqual(self.runner.submit(self.req)["model_slot"], uid)
+        self.runner.cancel(a["id"])
+        retried = self.runner.retry(a["id"])
+        self.assertEqual(retried["model_slot"], "original")
+        self.assertEqual(models.pin(retried)["revision"], a["revision"])
+
     def test_registry_availability_content_and_capabilities(self):
         report = models.inventory(self.db, "", verify=True)
         self.assertEqual(len(report["models"]), 3)

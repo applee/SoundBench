@@ -6,6 +6,8 @@
 - `app/store.py` 维护工作区、原件、任务和导出。活跃素材的 `project_id` 与 `project_ids` 决定关联关系，标注按项目和素材 ID 独立保存。只修改标注不会重写原声。
 - `app/catalog.py` 将有效记录派生为 SQLite 索引，按素材与各项目视图建立检索文档。短中文词使用相邻双字，较长文字使用 FTS5 trigram 和字面复核，单字使用子串查询。SQLite 缺少相应全文扩展时回退到字面匹配。普通修改只更新一条素材的文档。打开工作区仍需读取清单并与索引指纹比较。
 - `app/mixer.py` 和 `app/spatial.py` 渲染受限的数值配方。`app/production.py` 管理只增不改的合成版本和选版历史。`app/reviews.py` 管理本地视频、音轨和逐点审核。`app/delivery.py` 校验交付计划并发布包。
+- `app/model_catalog.json` 仅包含支持文件的相对路径、固定修订、体积和 SHA-256。`model_catalog.py` 解析清单，`model_download.py` 处理显式 HTTPS 请求、重定向限制与断点。目录和生成路径不应发起网络请求。
+- `app/model_library.py` 负责本机检查、预览和复用决策。`model_transfers.py` 管理安装任务。`model_store.py` 在模型库独占锁下登记完整目录并一次写入启用指针。`model_manager.py` 提供界面和 CLI 共用的操作与独立试音。
 - `app/models.py` 注册任务能力、文件检查和项目偏好。`app/music.py` 在整采样帧上计算分段、交叉淡化和接缝试听。`app/static/music.js` 使用 Web Audio 播放服务器渲染的实际结果。
 - `app/transfer.py` 处理旧库预检、复制、校验、工作区备份和恢复。迁移代码与具体游戏、角色和目录无关。
 - `app/server.py` 只监听本机地址。`app/control.py` 检查工作区和端口身份，`app/cli.py` 复用 HTTP 接口。离线维护命令直接处理工作区。`service` 和 `soundbench` 读取本机配置。
@@ -24,7 +26,7 @@ export SOUNDBENCH_PYTHON="$DATA/.venv/bin/python"
 "$SOUNDBENCH_PYTHON" -B -m unittest discover -s tests -v
 ```
 
-核心测试用标准库合成 WAV，覆盖音频边界、搜索、关联、项目剪辑、导出、异常恢复、只读预检、重复迁移、工作区锁、服务和 CLI。仅真实离线翻译用例需要本机已安装的翻译模型。常规测试不加载音效权重，也不能代替生成试听。
+核心测试用标准库合成 WAV，覆盖音频边界、搜索、关联、项目剪辑、导出、异常恢复、只读预检、重复迁移、工作区锁、服务和 CLI。仅真实离线翻译用例需要本机已安装的翻译模型。常规测试不加载音效权重，也不能代替生成试听。模型管理回归通过小型本机样本和模拟响应检查断点、离线缺件、同长度损坏、断电恢复、版本切换、排队快照和旧任务重试。验证真实下载和切换时，请使用独立的 `SOUNDBENCH_HOME`、`SOUNDBENCH_MODELS` 和 `SOUNDBENCH_PORT`。切勿在生产模型或素材唯一副本上模拟故障。
 
 可选浏览器回归需要 Node.js、`playwright-core` 和本地 Chromium 系浏览器。以下示例将测试依赖放在数据盘。请按实际安装位置设置 `CHROME_PATH`。
 
@@ -35,7 +37,7 @@ export CHROME_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome
 node tests/browser.cjs
 ```
 
-测试会创建两个示例项目，使用临时端口，覆盖分页、事件、筛选、来源跳转、跨项目草稿、A/B、导入、合成选版、视频审核、增量交付、无模型模式、音乐标记、分段导出与窄屏操作。结束时只停止测试工作区。失败时保留诊断目录。界面宽度模拟不代表移动设备实测。
+测试会创建两个示例项目，使用临时端口，覆盖分页、事件、筛选、来源跳转、跨项目草稿、A/B、导入、合成选版、视频审核、增量交付、无模型模式、安装预览、离线目录报错、存储位置、音乐标记、分段导出与窄屏操作。结束时只停止测试工作区。失败时保留诊断目录。界面宽度模拟不代表移动设备实测。
 
 ## 维护注意事项
 

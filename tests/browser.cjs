@@ -223,9 +223,46 @@ async function test() {
     await resultCount(50);
     await page.waitForFunction(() => document.getElementById('chooseModel').options.length === 2);
     assert.equal(await $('#create').isDisabled(), true);
+    await $('#engine').click();
+    await page.waitForSelector('[data-model="medium"]');
+    assert.equal(await $('[data-model]').count(), 4);
+    assert.equal(
+      await $('#backStudio')
+        .getAttribute('href')
+        .then((h) => new URL(h, url).searchParams.get('project')),
+      '舞台'
+    );
+    await $('[data-model="small-music"]').click();
+    await $('#downloadModel').click();
+    await $('#confirmInstall').waitFor();
+    assert.match(await $('#body').textContent(), /预计下载/);
+    assert.match(await $('#body').textContent(), /Small Music/);
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await $('#close').click();
+    assert(!fs.existsSync(env.SOUNDBENCH_MODELS));
+    await $('#offlineModel').click();
+    await $('#sourcePath').fill(data);
+    await $('#previewOffline').click();
+    await page.waitForFunction(() => document.querySelector('#message.error')?.textContent.includes('缺少'));
+    await $('#close').click();
+    await $('#storage').click();
+    await $('#storagePath').fill(data);
+    await $('#saveStorage').click();
+    await page.waitForFunction((d) => document.querySelector('#storageLocation')?.textContent === d, data);
+    await page.reload();
+    await page.waitForSelector('[data-model="small-music"][aria-pressed="true"]');
+    assert.equal(await $('#storageLocation').textContent(), data);
+    for (const width of [320, 390, 768, 1180, 1440]) {
+      await page.setViewportSize({ width, height: 840 });
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    }
+    await $('#backStudio').click();
+    await $('#taskMusic[aria-pressed="true"]').waitFor();
+    assert.equal(await $('#dest').inputValue(), '舞台');
+    assert(requests.every((u) => u.startsWith(url) || u.startsWith('blob:') || u.startsWith('data:')));
     assert.deepEqual(errors, []);
     console.log(
-      'Browser tests passed. Independent projects, search, lineage, events, A/B, mix versions, video notes, packages, music cues, offline picker, WAV import and mobile layout.'
+      'Browser tests passed. Independent projects, search, lineage, events, A/B, mix versions, video notes, packages, music cues, offline picker, model plans, offline validation, storage, WAV import and mobile layout.'
     );
   } catch (e) {
     console.error('Browser fixture for diagnosis', root);

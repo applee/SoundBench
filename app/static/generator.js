@@ -166,12 +166,14 @@ function drawModel() {
   const ready = inventory?.models.filter((r) => r.available).length || 0;
   $('model').textContent = retryInventory ? '等待重试' : ready ? '本地模型 ' + ready : '素材模式';
   $('engine').classList.toggle('muted', !ready);
-  $('engine').title = ready
-    ? inventory.models
-        .filter((r) => r.available)
-        .map((r) => r.name)
-        .join(' · ')
-    : m?.reason || '读取中';
+  $('engine').title =
+    '模型管理 · ' +
+    (ready
+      ? inventory.models
+          .filter((r) => r.available)
+          .map((r) => r.name)
+          .join(' · ')
+      : m?.reason || '读取中');
   $('modelReason').textContent = retryInventory
     ? '读取本地模型失败，稍后自动重试。仍可导入和编辑 WAV。'
     : !m?.available
@@ -235,8 +237,9 @@ function showModels() {
  ${m.weights_sha256 ? `<p>${m.verified ? '主权重与清单一致' : '主权重未提供对照值'} · SHA-256<br>${esc(m.weights_sha256)}</p>` : ''}</div>`
         )
         .join('') +
-      '<div class="labelLine"><span class="hint">校验将读取所有本地权重。</span><button class="soft" id="verifyModels">校验文件</button></div>'
+      '<button class="soft" id="manageModels">模型管理 · 下载与离线安装</button><div class="labelLine"><span class="hint">校验将读取所有本地权重。</span><button class="soft" id="verifyModels">校验文件</button></div>'
   );
+  click('manageModels', openModelManager);
   click('verifyModels', async () => {
     const b = $('verifyModels');
     b.disabled = true;
@@ -250,6 +253,19 @@ function showModels() {
     }
   });
 }
+function openModelManager() {
+  const query = new URLSearchParams();
+  if (mode === 'create') {
+    query.set('create', taskType);
+    query.set('project', $('dest').value);
+    if (chosenModel()) query.set('model', chosenModel().slug);
+  } else {
+    if (scope !== all) query.set('project', scope);
+    if (current) query.set('item', current.id);
+  }
+  location.href = '/models?' + query;
+}
+click('engine', openModelManager);
 click('modelsInfo', showModels);
 $('dest').onchange = safe(() => loadModels());
 $('chooseModel').onchange = () => {

@@ -2467,3 +2467,31 @@ dialog:has(#recipe) {
 #composer .genPair input {
   scroll-margin-block-end: 78px;
 }
+
+/* Keep the model manager accessible when the full engine summary does not fit. */
+.tools #engine {
+  display: flex;
+  gap: 9px;
+  padding-inline: 6px;
+}
+#engine svg {
+  display: none;
+}
+#manageModels {
+  margin: 10px 0;
+  width: 100%;
+}
+@media (max-width: 1430px) {
+  .tools #engine {
+    gap: 0;
+    min-width: 30px;
+    padding: 4px;
+  }
+  #engine .dot,
+  #engine #model {
+    display: none;
+  }
+  #engine svg {
+    display: block;
+  }
+}

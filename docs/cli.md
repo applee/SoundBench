@@ -1,6 +1,6 @@
 # 本地命令行与 HTTP API
 
-从仓库根目录使用 `./soundbench --help`。命令行按需启动本工作区的服务，输出 JSON。导入 WAV 的相对路径以调用时的当前目录为准。服务与 CLI 仅访问本机回环地址。
+从仓库根目录使用 `./soundbench --help`。命令行按需启动本工作区的服务，输出 JSON。导入 WAV 的相对路径以调用时的当前目录为准。CLI 只向回环地址发请求。仅手动检查更新和显式下载或续传时，服务会访问公开模型源。
 
 ## 复用原声并追溯外部加工
 
@@ -50,6 +50,49 @@ M=$(./soundbench import ./mix.wav --project 山谷 --title 石块落水 --usage 
 - 起止时间按秒，淡入淡出按毫秒。默认导出整段。已在“剧场”保存剪辑后，运行 `./soundbench export "$A" --project 剧场 --saved-edit`。命令中的显式参数会覆盖已存值。找不到剪辑就停止，避免误用整段。
 - `./soundbench evidence "$M" 0` 读取关联的第一份已归档文本。支持的序号见详情中的 `archived_refs`，从 0 开始。
 
+## 管理本机模型
+
+`models` 查询用于音频生成的可用型号和项目默认值。`model list` 查询模型库本身，包含翻译模型、安装位置、空间、修订、各安装版本与传输任务。两者均不联网。
+
+```bash
+./soundbench model list
+./soundbench model verify medium
+./soundbench model test medium
+./soundbench model test translation
+```
+
+准备模型时，先用以下任一命令预览。`download` 会优先复用校验通过的本机文件，`install` 仅从本机复制。`--activate` 表示本次安装完成后立即启用，省略时只登记版本。
+
+```bash
+./soundbench model download small-sfx --activate
+./soundbench model install small-music "/path/to/stable-audio-3-small-music"
+```
+
+核对 `revision`、`origin`、`inputs`、`target`、`download_bytes`、`reuse_bytes`、`source_bytes` 和 `fits`。确认后，保留相同参数并追加 `--apply` 和刚才返回的 `token`，例如下方第一行。目录、来源、修订或启用选项变化时请重新预览。`token` 用于确认计划，无需将 Hugging Face 凭据传入工作台。
+
+```bash
+./soundbench model download small-sfx --activate --apply "<预览返回的 token>"
+./soundbench model status "<安装任务 ID>"
+./soundbench model pause "<安装任务 ID>"
+./soundbench model resume "<安装任务 ID>"
+./soundbench model wait "<安装任务 ID>" --timeout 3600
+```
+
+`resume` 也可重试失败的传输。`wait` 在安装完成时返回成功码，暂停、取消、失败和等待超时均返回非零。`model cancel ID` 取消未完成的任务并清理其暂存文件。请区分这里的安装任务和 `jobs` 列出的音频生成任务。
+
+```bash
+./soundbench model check medium
+./soundbench model download medium --revision "<检查返回的 40 位修订号>"
+./soundbench model verify medium --slot "<安装任务 ID>"
+./soundbench model test medium --slot "<安装任务 ID>"
+./soundbench model use medium "<安装任务 ID>"
+./soundbench model use medium original
+./soundbench model storage "/path/to/existing-folder"
+./soundbench model storage --default
+```
+
+只有 `check` 会主动查询上游版本。新版本也须预览并显式安装。`use` 校验后更新共享模型库的启用版本，`model-default` 只修改单个项目的默认型号。`storage` 不迁移已安装版本。安装位置、断点续传、兼容范围和离线准备见[模型管理](models.md)。
+
 ## 可选本地生成
 
 ```bash
@@ -85,10 +128,15 @@ M=$(./soundbench import ./mix.wav --project 山谷 --title 石块落水 --usage 
 | `POST /api/annotate` | `id`、`project`、`data`，仅替换提供的项目标注字段 |
 | `POST /api/preview`、`POST /api/export` | `id` 和 `settings`。试听返回 WAV，导出返回路径、摘要与实际设置 |
 | `GET /api/models?project=Demo&verify=1` | 支持的模型、本地状态、项目默认值和可选文件校验 |
+| `GET /api/model-manager` | 模型目录、版本、存储和安装任务。只查询本机 |
+| `GET /api/model-manager/jobs/ID`、`GET /api/model-manager/sample/ID` | 安装进度、试音 WAV。试听支持 Range |
+| `POST /api/model-manager` | 必须携带 `X-SoundBench-Instance` 和 `X-SoundBench: 1`。操作见下文 |
 | `POST /api/models/default` | 保存 `project`、`task` 和 `model`。`model` 为 `auto` 时恢复自动选择 |
 | `POST /api/translate`、`POST /api/generate`、`POST /api/cancel`、`POST /api/retry` | 翻译、生成、取消或重试。生成参数见下文，取消与重试传 `id` |
 | [制作 API](production.md) 和 [配乐 API](music.md) | 合成版本、复听、交付和音乐分段 |
 | `GET /api/state` | 兼容全量读取的旧脚本。新客户端建议用摘要、分页和详情 |
+
+模型管理请求使用 JSON。`action` 为 `plan` 时提供 `model`、`mode`（`download` 或 `offline`）、`activate`，可加 `revision`。离线模式需附本机绝对路径 `source`。确认后将 `action` 改为 `start` 并附返回的 `token`。不要发送完整响应中的文件列表作为安装指令。`pause`、`resume`、`cancel` 接收任务 `id`。`verify`、`use`、`test`、`reveal` 接收 `model` 与 `slot`。`check` 接收 `model`。`storage` 接收 `path`，空字符串恢复默认位置。`pick` 和 `reveal` 使用 macOS 本机文件选择器和访达。
 
 登记同一片段中的实录事件和环境层时，分别更新成品及环境声对应的素材。以下示例给成品登记一次触发。`events` 和 `beds` 更新时均为整组替换。`beds` 只需片段编号数组，例如 `["take01"]`。
 

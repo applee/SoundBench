@@ -41,6 +41,7 @@ class Runner:
         self.current = None
         self.process = None
         self.closing = False
+        self.probing = False
         threading.Thread(target=self.loop, daemon=True, name="jobs").start()
 
     def submit(self, d):
@@ -112,6 +113,7 @@ class Runner:
             model=model["id"],
             revision=model["revision"],
             model_snapshot=model["snapshot"],
+            model_slot=model["slot"],
             collection=text(d.get("collection", ""), 80, False),
         )
         return self._enqueue(task)
@@ -125,7 +127,9 @@ class Runner:
         ):
             raise ValueError("只可重试仍有缺项的中断或取消任务")
         mode = old.get("task", "sfx")
-        model = models.for_task(self.db, old["project"], mode, old["model"])
+        model = models.for_task(
+            self.db, old["project"], mode, old["model"], slot=old.get("model_slot", models.ORIGINAL)
+        )
         if (
             old.get("revision") != model["revision"]
             or old.get("model_snapshot", model["snapshot"]) != model["snapshot"]
@@ -158,6 +162,7 @@ class Runner:
             count=old["count"] - old["done"],
             seed=(old["seed"] + old["done"]) % (2**32),
             model_snapshot=model["snapshot"],
+            model_slot=model["slot"],
             retry_of=job_id,
         )
         return self._enqueue(task)
@@ -166,6 +171,8 @@ class Runner:
         with self.db.lock:
             if self.closing:
                 raise ValueError("正在关闭工作台")
+            if self.probing:
+                raise ValueError("正在进行模型试音，请稍后生成")
             if self.q.qsize() >= 24:
                 raise ValueError("队列已满，请稍后重试")
             self.db.enroll(task["project"])

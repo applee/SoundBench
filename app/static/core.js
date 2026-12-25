@@ -3,6 +3,9 @@ const $ = (id) => document.getElementById(id),
   panel = $('modal'),
   body = $('body');
 const shapes = {
+  chip: 'M5 5h14v14H5zM9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3',
+  drive: 'M3 13h18v7H3zM3 13l3-9h12l3 9M6 16.5h.2M10 16.5h.2',
+  external: 'M14 4h6v6m0-6L10 14M10 5H4v15h15v-6',
   music:
     'M9 18V5l12-3v13M9 9l12-3M9 18a3.5 3 0 1 1-7 0 3.5 3 0 1 1 7 0M21 15a3.5 3 0 1 1-7 0 3.5 3 0 1 1 7 0',
   video: 'M3 5h12v14H3zM15 10l6-4v12l-6-4z',

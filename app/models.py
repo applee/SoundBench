@@ -8,16 +8,13 @@ from dataclasses import dataclass
 from importlib.util import find_spec
 from platform import machine, system
 
-from .config import MODELS, outside_code
+from .config import MODELS
+from .model_catalog import AUDIO_CORE, AUX, builtin
+from .model_store import ORIGINAL, Store, file_in, release_for
 from .production import fingerprint, folder, seal, unseal
 from .records import category, digest, read_json, safe_path
 
-FILES = (
-    "config.json",
-    "model.safetensors",
-    "t5gemma-b-b-ul2/model.safetensors",
-    "t5gemma-b-b-ul2/tokenizer.model",
-)
+FILES = AUDIO_CORE
 SFX = "sfx"
 MUSIC = "music"
 TASKS = (SFX, MUSIC)
@@ -40,16 +37,17 @@ class StableAudio:
 
     @property
     def path(self):
-        return safe_path(outside_code(MODELS), self.directory)
+        return Store(MODELS).path(self.slug)
 
-    def load(self):
+    def load(self, slot=None):
         # Import MLX only in the batch subprocess. A missing path must never turn
         # into a Hub lookup, even if the selected disk has been disconnected.
         from mlx_audio.music import load
 
-        if not self.path.is_dir():
+        path = Store(MODELS).path(self.slug, slot)
+        if not path.is_dir():
             raise ValueError("本地权重目录不可用")
-        return load(self.path, strict=True)
+        return load(path, strict=True)
 
 
 REGISTRY = (
@@ -75,13 +73,17 @@ def runtime_issue():
 
 
 def translation_available():
-    return (MODELS / "translation" / "model.bin").is_file() and bool(
-        find_spec("ctranslate2") and find_spec("sentencepiece")
-    )
+    try:
+        folder = Store(MODELS).path(AUX)
+        return bool(find_spec("ctranslate2") and find_spec("sentencepiece")) and all(
+            file_in(folder, f.path).is_file() for f in builtin(AUX).files
+        )
+    except (OSError, TypeError, KeyError, ValueError):
+        return False
 
 
-def _manifest(model):
-    file = safe_path(model.path.parent, model.directory + ".manifest.json")
+def _manifest(model, path):
+    file = safe_path(path.parent, model.directory + ".manifest.json")
     if not file.exists():
         return {}
     data = read_json(file)
@@ -94,7 +96,20 @@ def _manifest(model):
     return data
 
 
-def inspect(value, *, verify=False):
+def validate_config(model, path):
+    cfg = read_json(path)
+    if (
+        not isinstance(cfg, dict)
+        or cfg.get("model_type") != "stable_audio_3"
+        or cfg.get("sample_rate") != 44100
+        or cfg.get("audio_channels") != 2
+        or type(cfg.get("sample_size")) is not int
+        or cfg["sample_size"] // 44100 != model.max_seconds
+    ):
+        raise ValueError("模型配置与所选型号不符")
+
+
+def inspect(value, *, verify=False, slot=None):
     """Quick readiness for the picker. Hash all inference inputs before loading."""
     model = resolve(value)
     info = dict(
@@ -112,15 +127,21 @@ def inspect(value, *, verify=False):
         bytes=0,
     )
     try:
-        manifest = _manifest(model)
+        store = Store(MODELS)
+        current = store.selected(model.slug) if slot is None else slot
+        info["slot"] = current
+        path = store.path(model.slug, current)
+        manifest = _manifest(model, path)
         info["revision"] = manifest.get("sha")
         expected = {r["rfilename"]: r for r in manifest.get("siblings", [])}
         checks = {}
         stamps = {}
-        for rel in FILES:
-            p = model.path
-            for part in rel.split("/"):
-                p = safe_path(p, part)
+        inputs = FILES
+        if current != ORIGINAL:
+            release_for(path, model.slug, manifest)
+            inputs = tuple(expected)
+        for rel in inputs:
+            p = file_in(path, rel)
             if not p.is_file() or not p.stat().st_size:
                 raise ValueError("缺少本地文件 " + rel)
             st = p.stat()
@@ -130,14 +151,7 @@ def inspect(value, *, verify=False):
             stamps[rel] = [st.st_size, st.st_mtime_ns, st.st_ctime_ns, st.st_ino]
             info["bytes"] += st.st_size
             if rel == "config.json":
-                cfg = read_json(p)
-                if (
-                    cfg.get("model_type") != "stable_audio_3"
-                    or cfg.get("sample_rate") != 44100
-                    or cfg.get("audio_channels") != 2
-                    or cfg.get("sample_size", 0) // 44100 != model.max_seconds
-                ):
-                    raise ValueError("模型配置与所选型号不符")
+                validate_config(model, p)
             if verify:
                 actual = digest(p)
                 want = ref.get("lfs", {}).get("sha256")
@@ -226,12 +240,12 @@ def set_default(db, data):
     return inventory(db, project)
 
 
-def for_task(db, project, task, value=None):
+def for_task(db, project, task, value=None, *, slot=None):
     if task not in TASKS:
         raise ValueError("选择音效或背景音乐")
     if value is None:
         value = inventory(db, project)["defaults"][task]
-    info = inspect(value)
+    info = inspect(value, slot=slot)
     if task not in info["tasks"]:
         raise ValueError("所选模型不支持此任务")
     if not info["available"]:
@@ -242,7 +256,7 @@ def for_task(db, project, task, value=None):
 def pin(job, cache=None):
     """The worker receives only a previous in-memory match from the serial runner."""
     reuse = cache is not None and cache.get("snapshot") == job["model_snapshot"]
-    info = inspect(job["model"], verify=not reuse)
+    info = inspect(job["model"], verify=not reuse, slot=job.get("model_slot"))
     if not info["available"]:
         raise ValueError(info["reason"])
     if (

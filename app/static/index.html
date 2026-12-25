@@ -17,7 +17,7 @@
     <header>
       <div class="wrap head">
         <div class="brand">
-          <img src="/icon.svg" width="34" height="34" alt="" />SoundBench <small>v0.3</small>
+          <img src="/icon.svg" width="34" height="34" alt="" />SoundBench <small>v0.4</small>
         </div>
         <span class="divider"></span>
         <button id="projects" class="projectBtn" title="切换或新建项目">
@@ -30,7 +30,9 @@
           <button id="createMode"><i data-i="magic"></i>生成音频</button>
         </nav>
         <div class="tools">
-          <span class="engine" id="engine"><b class="dot"></b><span id="model">正在连接</span></span>
+          <button class="engine" id="engine" title="模型管理">
+            <i data-i="chip"></i><b class="dot"></b><span id="model">正在连接</span>
+          </button>
           <button id="queue" class="quiet" title="生成队列与历史任务">
             <i data-i="layers"></i><span>任务</span><b id="pending" hidden></b>
           </button>

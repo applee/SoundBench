@@ -14,7 +14,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
-from .config import HOME, instance
+from .config import HOME, MODELS, instance
 from .config import URL as SERVICE_URL
 from .records import ident
 
@@ -148,9 +148,98 @@ def attach_review(args):
         raise ValueError(json.load(exc).get("error", "导入失败")) from exc
 
 
+def model_command(args):
+    cmd = args.operation
+    route = "model-manager"
+    if cmd == "list":
+        return request(route)
+    if cmd in ("status", "wait"):
+        path = route + "/jobs/" + ident(args.id)
+        row = request(path)
+        if cmd == "wait":
+            until = time.monotonic() + args.timeout
+            while row["status"] in ("running", "pausing", "cancelling", "publishing"):
+                if time.monotonic() >= until:
+                    raise RuntimeError(f"等待超时，请使用 model status {args.id} 查看进度")
+                time.sleep(0.6)
+                row = request(path)
+        return row
+    if cmd in ("download", "install"):
+        payload = options(args, "model", "activate", "revision")
+        payload["mode"] = "offline" if cmd == "install" else "download"
+        if cmd == "install":
+            payload["source"] = str(local_file(args.directory).absolute())
+        if args.apply:
+            payload.update(action="start", token=args.apply)
+        else:
+            payload.update(action="plan")
+    elif cmd == "storage":
+        if args.directory and args.default:
+            raise ValueError("请选择目录或 --default")
+        if not args.directory and not args.default:
+            raise ValueError("请指定目录或 --default")
+        payload = dict(
+            action=cmd, path="" if args.default else str(local_file(args.directory).absolute())
+        )
+    elif cmd in ("pause", "resume", "cancel"):
+        payload = dict(action=cmd, id=ident(args.id))
+    else:
+        payload = dict(action=cmd, model=args.model, slot=getattr(args, "slot", None))
+    return request(route, dict(payload, root=str(MODELS)), timeout=600)
+
+
+def add_model_commands(commands):
+    group = commands.add_parser("model", help="模型管理、下载、离线安装与测试")
+    subs = group.add_subparsers(dest="operation", required=True)
+    subs.add_parser("list", help="查看本机版本、安装目录、磁盘空间和任务")
+    cmd = subs.add_parser("storage", help="指定未来安装目录，保留现有版本")
+    cmd.add_argument("directory", nargs="?")
+    cmd.add_argument("--default", action="store_true")
+    for name, help_text in (
+        ("download", "预览从公开来源下载或修复"),
+        ("install", "预览从本机文件夹离线安装"),
+    ):
+        cmd = subs.add_parser(name, help=help_text)
+        cmd.add_argument("model")
+        if name == "install":
+            cmd.add_argument("directory")
+        cmd.add_argument("--revision", help="手动检查过的完整修订号，默认使用内置清单")
+        cmd.add_argument("--activate", action="store_true", help="完成后立即启用")
+        cmd.add_argument("--apply", metavar="TOKEN", help="提交相同参数的预览 token，开始安装")
+    for name, help_text in (
+        ("check", "联网检查公开来源"),
+        ("verify", "完整校验"),
+        ("test", "生成试音或测试翻译"),
+        ("use", "切换或回退安装版本"),
+    ):
+        cmd = subs.add_parser(name, help=help_text)
+        cmd.add_argument("model")
+        if name == "use":
+            cmd.add_argument("slot", help="original 或安装任务 ID")
+        elif name != "check":
+            cmd.add_argument("--slot", help="默认使用当前版本")
+    for name in ("pause", "resume", "cancel", "status", "wait"):
+        cmd = subs.add_parser(
+            name,
+            help={
+                "pause": "暂停",
+                "resume": "继续或重试",
+                "cancel": "取消",
+                "status": "查看",
+                "wait": "等待",
+            }[name]
+            + "安装任务",
+        )
+        cmd.add_argument("id")
+        if name == "wait":
+            cmd.add_argument("--timeout", type=int, default=3600)
+
+
 def run(args):
     cmd = args.cmd
     connect()
+    if cmd == "model":
+        return model_command(args)
     if cmd in ("music", "music-history"):
         ctx = options(args, "id", "project")
         history = request("music/" + ident(args.id) + "?" + urlencode(options(args, "project")))
@@ -420,6 +509,7 @@ def parser():
     action = song.add_mutually_exclusive_group()
     action.add_argument("--save", action="store_true")
     action.add_argument("--export", action="store_true")
+    add_model_commands(commands)
     registry = commands.add_parser("models", help="列出本地模型、任务能力、修订和项目默认值")
     registry.add_argument("--project", default="")
     registry.add_argument("--verify", action="store_true", help="读取权重并与来源清单核对")
@@ -542,6 +632,8 @@ def main():
     try:
         result = run(args)
         print(json.dumps(without_peaks(result), ensure_ascii=False, allow_nan=False))
+        if args.cmd == "model" and args.operation == "wait" and result["status"] != "done":
+            return 1
         if args.cmd in ("generate", "wait", "retry") and result["status"] in ("error", "cancelled"):
             return 1
         return 0

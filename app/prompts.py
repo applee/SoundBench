@@ -5,8 +5,8 @@ import threading
 from functools import lru_cache
 
 from .config import MODELS
+from .model_store import Store
 
-_MODEL = MODELS / "translation"
 _LOCK = threading.Lock()
 _HAN = re.compile(r"[\u3400-\u9fff\uf900-\ufaff]")
 # Do not split decimal durations or English abbreviations.
@@ -300,16 +300,16 @@ _TRANSLATION_ERROR = "这段描述未能可靠地转成英文，请拆成更短�
 
 
 @lru_cache(maxsize=1)
-def _load():
+def _load(folder):
     try:
         import ctranslate2
         import sentencepiece
 
         engine = ctranslate2.Translator(
-            str(_MODEL), device="cpu", compute_type="int8", inter_threads=1, intra_threads=3
+            str(folder), device="cpu", compute_type="int8", inter_threads=1, intra_threads=3
         )
         source, target = (
-            sentencepiece.SentencePieceProcessor(model_file=str(_MODEL / name))
+            sentencepiece.SentencePieceProcessor(model_file=str(folder / name))
             for name in ("source.spm", "target.spm")
         )
         return engine, source, target
@@ -317,8 +317,10 @@ def _load():
         raise ValueError(_OFFLINE_ERROR) from exc
 
 
-def _infer(parts):
-    engine, source, target = _load()
+def _infer(parts, folder=None):
+    if folder is None:
+        raise ValueError(_OFFLINE_ERROR)
+    engine, source, target = _load(folder)
     tokens = [source.encode(part, out_type=str) + ["</s>"] for part in parts]
     if any(len(t) > 480 for t in tokens):
         raise ValueError(_TRANSLATION_ERROR)
@@ -380,7 +382,7 @@ def _prepare(part):
     return protected, names
 
 
-def _restore(translated, original, names):
+def _restore(translated, original, names, folder=None):
     if not names:
         return translated
     # Models occasionally drop or reorder placeholders. Do not silently lose a
@@ -392,19 +394,19 @@ def _restore(translated, original, names):
     # declining the translation is safer than flipping the meaning.
     if any(term.startswith("no ") for term in names):
         raise ValueError(_TRANSLATION_ERROR)
-    return _infer([original])[0]
+    return _infer([original], folder)[0]
 
 
 @lru_cache(maxsize=128)
-def _translate_zh(text):
+def _translate_zh(text, folder):
     parts = [p.strip() for p in _BREAK.split(text) if p.strip()]
     if len(parts) > 64:
         raise ValueError(_TRANSLATION_ERROR)
     prepared = [_prepare(p) for p in parts]
     need_mt = [phrase for phrase, terms in prepared if terms is not None]
-    translated = iter(_infer(need_mt) if need_mt else ())
+    translated = iter(_infer(need_mt, folder) if need_mt else ())
     output = [
-        phrase if terms is None else _restore(next(translated), p, terms)
+        phrase if terms is None else _restore(next(translated), p, terms, folder)
         for p, (phrase, terms) in zip(parts, prepared, strict=True)
     ]
     en = " ".join(", ".join(output).split())
@@ -423,6 +425,10 @@ def translate(text: str) -> str:
         return text
     with _LOCK:
         try:
-            return _translate_zh(text)
+            try:
+                folder = Store(MODELS).path("translation")
+            except (OSError, ValueError, KeyError):
+                folder = None
+            return _translate_zh(text, folder)
         except (RuntimeError, OSError) as exc:
             raise ValueError(_TRANSLATION_ERROR) from exc
