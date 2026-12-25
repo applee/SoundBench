@@ -48,8 +48,48 @@ def materialize(folder, contents):
 
 
 class CatalogueTests(unittest.TestCase):
+    def test_speech_variants_are_distinct_and_locked(self):
+        from app.model_library import details
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "config.json"
+            for slug, kind in (("qwen3-tts-base", "base"), ("qwen3-tts-voicedesign", "voice_design")):
+                pkg = catalog.builtin(slug)
+                model = models.resolve(slug)
+                self.assertEqual(pkg.folder, pkg.repo.split("/")[-1].lower())
+                self.assertEqual(model.id, pkg.repo)
+                self.assertIn("Qwen3-TTS", details(pkg)["terms"])
+                self.assertNotIn("music", model.tasks)
+                with self.assertRaises(ValueError):
+                    catalog.Package(slug, pkg.revision, pkg.files[:-1])
+                cfg = dict(
+                    model_type="qwen3_tts",
+                    tts_model_type=kind,
+                    tts_model_size="1b7",
+                    quantization=dict(bits=8),
+                    tokenizer_type="qwen3_tts_tokenizer_12hz",
+                    talker_config={},
+                    speaker_encoder_config={"enc_dim": 1024},
+                )
+                path.write_text(json.dumps(cfg))
+                models.validate_config(model, path)
+                path.write_text(json.dumps(dict(cfg, tts_model_type="custom_voice")))
+                with self.assertRaises(ValueError):
+                    models.validate_config(model, path)
+                with self.assertRaises(ValueError):
+                    models.for_task(None, "", "sfx", slug)
+        self.assertEqual(models.resolve("qwen3-tts-voicedesign").tasks, ("design",))
+
     def test_known_revisions_only_list_pinned_files(self):
-        for slug in ("small-music", "small-sfx", "medium", catalog.TTS, "translation"):
+        for slug in (
+            "small-music",
+            "small-sfx",
+            "medium",
+            catalog.TTS,
+            "qwen3-tts-base",
+            "qwen3-tts-voicedesign",
+            "translation",
+        ):
             pkg = catalog.builtin(slug)
             self.assertEqual(pkg, catalog.unpack(pkg.record()))
             self.assertRegex(pkg.revision, r"^[0-9a-f]{40}$")

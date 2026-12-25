@@ -51,15 +51,19 @@ def details(pkg):
             terms_url="https://huggingface.co/Helsinki-NLP/opus-mt-zh-en",
         )
     m = models.resolve(pkg.slug)
-    if pkg.slug == catalog.TTS:
+    if pkg.slug in catalog.VOICE_TYPES:
         return dict(
             name=m.name,
             tasks=list(m.tasks),
             hardware="Apple 芯片 Mac · MLX · 8bit",
-            purpose="中文角色配音与分段旁白 · 9 种预设音色 · 24 kHz 单声道",
+            purpose={
+                catalog.TTS: "中文角色配音与分段旁白 · 9 种预设音色 · 24 kHz 单声道",
+                catalog.DESIGN: "根据文字设定设计原创样声 · 搭配 Base 固定角色声线",
+                catalog.CLONE: "从已选样声和逐字文本复用声线 · 合成中文对白与旁白",
+            }[pkg.slug],
             runtime_issue=models.runtime_issue(),
             terms="Qwen3-TTS · 原模型与使用说明",
-            terms_url=f"{catalog.HUB}/Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice",
+            terms_url=f"{catalog.HUB}/Qwen/" + pkg.repo.split("/")[-1].removesuffix("-8bit"),
         )
     limits = []
     if models.SFX in m.tasks:
@@ -232,7 +236,10 @@ class Library:
 
     def _candidates(self, pkg, state):
         for slug in dict.fromkeys([pkg.slug, *catalog.LOCK]):
-            if slug != pkg.slug and {slug, pkg.slug} & {catalog.AUX, catalog.TTS}:
+            if slug != pkg.slug and (
+                catalog.AUX in (slug, pkg.slug)
+                or (slug in catalog.VOICE_TYPES) != (pkg.slug in catalog.VOICE_TYPES)
+            ):
                 continue
             for slot in self._slots(slug, state):
                 try:

@@ -163,7 +163,9 @@ function drawModel() {
   const pinned = m && inventory.preferences[taskType] === m.id;
   $('pinModel').textContent = pinned ? '取消默认' : '设为默认';
   $('pinModel').disabled = !pinned && !m?.available;
-  const available = inventory ? [...inventory.models, inventory.speech].filter((r) => r?.available) : [];
+  const available = inventory
+    ? [...inventory.models, inventory.speech, inventory.design, inventory.clone].filter((r) => r?.available)
+    : [];
   const ready = available.length;
   $('model').textContent = retryInventory ? '等待重试' : ready ? '本地模型 ' + ready : '素材模式';
   $('engine').classList.toggle('muted', !ready);
@@ -222,7 +224,7 @@ function showModels() {
   modal(
     '本地模型',
     `<p class="hint">MLX 本机推理。模型需单独配置，切换不会下载文件。生成前请核对模型与素材许可。</p>` +
-      [...inventory.models, inventory.speech]
+      [...inventory.models, inventory.speech, inventory.design, inventory.clone]
         .filter(Boolean)
         .map(
           (

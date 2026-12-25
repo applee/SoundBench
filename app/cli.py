@@ -236,6 +236,37 @@ def add_model_commands(commands):
 
 
 def voice_command(args):
+    op = args.operation
+    if op == "design":
+        return request(
+            "voices/design", options(args, "project", "label", "style", "prompt", "seed"), timeout=360
+        )
+    if op == "reference":
+        return request(
+            "voices/reference", options(args, "project", "label", "prompt", "item", "rights", "consent")
+        )
+    if op == "batch":
+        path = local_file(args.file)
+        if path.stat().st_size > 256 * 1024:
+            raise ValueError("请将台词表拆分到 256 KiB 以内")
+        data = dict(project=args.project, name=args.name, script=path.read_text(encoding="utf-8-sig"))
+        if args.apply is not None:
+            return request("voice-batches/start", dict(data, token=args.apply))
+        return request("voice-batches/plan", data)
+    if op in ("batches", "status"):
+        tail = "/" + ident(args.id) if op == "status" else ""
+        return request("voice-batches" + tail + "?" + urlencode({"project": args.project}))
+    if op in ("cancel", "retry", "deliver"):
+        data = dict(project=args.project, id=ident(args.id))
+        if op == "deliver":
+            choices = {}
+            for pair in args.pick:
+                name, sep, value = pair.partition("=")
+                if not sep or name in choices:
+                    raise ValueError("请使用不重复的 编号=素材ID")
+                choices[name] = ident(value)
+            return request("voice-batches/export", dict(data, choices=choices), timeout=300)
+        return request("voice-batches/" + op, data)
     if args.operation == "list":
         return request("voices?" + urlencode({"project": args.project}))
     if args.operation == "export":
@@ -257,7 +288,9 @@ def voice_command(args):
                 "split",
             ),
         )
-    payload = options(args, "project", "name", "speaker", "style", "previous", "emotion", "pace")
+    payload = options(
+        args, "project", "name", "speaker", "reference", "style", "previous", "emotion", "pace"
+    )
     rules = {}
     for raw in args.reading:
         key, sep, value = raw.partition("=")
@@ -284,7 +317,40 @@ def add_voice_commands(commands):
     subs.add_parser("export", help="打包原声、分段、字幕和清单到项目目录").add_argument("id")
     save = subs.add_parser("save", help="创建角色或另存完整的新版本")
     save.add_argument("--name", required=True)
-    save.add_argument("--speaker", required=True, help="预设标识，见 voice list")
+    kind = save.add_mutually_exclusive_group(required=True)
+    kind.add_argument("--speaker", help="预设标识，见 voice list")
+    kind.add_argument("--reference", help="本项目样声 ID，将使用 Base 克隆")
+    design = subs.add_parser("design", help="用文字设定生成并保存原创样声")
+    design.add_argument("--style", required=True)
+    design.add_argument("--seed", type=int)
+    ref = subs.add_parser("reference", help="使用本项目已有并获授权的 3–20 秒原件作为样声")
+    ref.add_argument("--item", required=True, help="素材 ID")
+    ref.add_argument("--rights", required=True, help="授权范围与来源记录")
+    ref.add_argument(
+        "--consent", action="store_true", required=True, help="确认有权用此声音和文本合成语音"
+    )
+    for c in (design, ref):
+        c.add_argument("--label", required=True)
+        c.add_argument("--project", default="")
+        c.add_argument("prompt", help="样声逐字稿")
+    batch = subs.add_parser("batch", help="预检并按令牌提交台词表")
+    batch.add_argument("file", help="UTF-8 CSV、TSV 或 JSONL")
+    batch.add_argument("--name", default="批量台词")
+    batch.add_argument("--project", default="")
+    batch.add_argument("--apply", metavar="TOKEN", help="预检返回的确认令牌")
+    for action, title in (
+        ("batches", "全部台词批次"),
+        ("status", "查看批次和录音"),
+        ("retry", "补录缺少的候选"),
+        ("cancel", "取消未完成的台词"),
+        ("deliver", "按编号交付台词包"),
+    ):
+        c = subs.add_parser(action, help=title)
+        c.add_argument("--project", default="")
+        if action != "batches":
+            c.add_argument("id", help="批次 ID")
+        if action == "deliver":
+            c.add_argument("--pick", action="append", default=[], help="编号=素材ID，默认每行首条")
     save.add_argument("--project", default="")
     save.add_argument("--style")
     save.add_argument("--pace", choices=("自然", "从容", "急促"))

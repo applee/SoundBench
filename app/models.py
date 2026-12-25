@@ -9,7 +9,7 @@ from importlib.util import find_spec
 from platform import machine, system
 
 from .config import MODELS
-from .model_catalog import AUDIO_CORE, AUX, TTS, builtin, directory_name
+from .model_catalog import AUDIO_CORE, AUX, CLONE, DESIGN, TTS, VOICE_TYPES, builtin, directory_name
 from .model_store import ORIGINAL, Store, check_contents, file_in, release_for
 from .production import fingerprint, folder, seal, unseal
 from .records import category, digest, read_json, safe_path
@@ -51,7 +51,7 @@ class StableAudio:
 
 
 @dataclass(frozen=True)
-class CustomVoice:
+class SpeechModel:
     slug: str = TTS
     name: str = "Qwen3-TTS 1.7B CustomVoice · 8bit"
     tasks: tuple[str, ...] = ("voice", "narration")
@@ -73,7 +73,9 @@ class CustomVoice:
         return load_model(path, strict=True)
 
 
-SPEECH = CustomVoice()
+SPEECH = SpeechModel()
+VOICE_DESIGN = SpeechModel(DESIGN, "Qwen3-TTS 1.7B VoiceDesign · 8bit", ("design",))
+VOICE_CLONE = SpeechModel(CLONE, "Qwen3-TTS 1.7B Base · 8bit")
 REGISTRY = (
     StableAudio("medium", "Stable Audio 3 Medium", TASKS, 380),
     StableAudio("small-sfx", "Stable Audio 3 Small SFX", (SFX,), 120),
@@ -82,7 +84,7 @@ REGISTRY = (
 
 
 def resolve(value):
-    for model in (*REGISTRY, SPEECH):
+    for model in (*REGISTRY, SPEECH, VOICE_DESIGN, VOICE_CLONE):
         if value in (model.slug, model.id, model.directory):
             return model
     raise ValueError("未知模型，请使用 models 列出的标识")
@@ -122,22 +124,34 @@ def _manifest(model, path):
 
 def validate_config(model, path):
     cfg = read_json(path)
-    if model.slug == TTS:
+    if model.slug in VOICE_TYPES:
         from .speech import SPEAKERS
 
         if not (
             isinstance(cfg, dict)
             and cfg.get("model_type") == "qwen3_tts"
-            and cfg.get("tts_model_type") == "custom_voice"
+            and cfg.get("tts_model_type") == VOICE_TYPES[model.slug]
             and cfg.get("tts_model_size") == "1b7"
             and cfg.get("tokenizer_type") == "qwen3_tts_tokenizer_12hz"
             and isinstance(cfg.get("quantization"), dict)
             and cfg["quantization"].get("bits") == 8
             and isinstance(cfg.get("talker_config"), dict)
-            and isinstance(cfg["talker_config"].get("spk_id"), dict)
-            and set(SPEAKERS) <= cfg["talker_config"]["spk_id"].keys()
+            and (
+                model.slug != TTS
+                or (
+                    isinstance(cfg["talker_config"].get("spk_id"), dict)
+                    and set(SPEAKERS) <= cfg["talker_config"]["spk_id"].keys()
+                )
+            )
+            and (
+                model.slug != CLONE
+                or (
+                    isinstance(cfg.get("speaker_encoder_config"), dict)
+                    and cfg["speaker_encoder_config"]
+                )
+            )
         ):
-            raise ValueError("请选择完整的 Qwen3-TTS 1.7B CustomVoice 8bit 模型")
+            raise ValueError("请选择完整的语音模型 · " + model.name)
         return
     if (
         not isinstance(cfg, dict)
@@ -181,9 +195,9 @@ def inspect(value, *, verify=False, slot=None):
         if current != ORIGINAL:
             release_for(path, model.slug, manifest)
             inputs = tuple(expected)
-        elif model.slug == TTS:
+        elif model.slug in VOICE_TYPES:
             # A manually placed TTS directory has no legacy unpinned variants.
-            pkg = builtin(TTS)
+            pkg = builtin(model.slug)
             if manifest and manifest["sha"] != pkg.revision:
                 raise ValueError("请通过模型管理安装此语音修订")
             check_contents(path, pkg)
@@ -260,6 +274,8 @@ def inventory(db, project, *, verify=False):
         project=project,
         models=rows,
         speech=inspect(TTS, verify=verify),
+        design=inspect(DESIGN, verify=verify),
+        clone=inspect(CLONE, verify=verify),
         defaults=defaults,
         preferences=chosen,
         translation=translation_available(),

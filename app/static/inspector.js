@@ -81,9 +81,10 @@ function production(it) {
     if (it.speech) {
       const s = it.speech,
         p = s.profile;
-      content += `<dl>${rowValue('音色版本', p.name + ' · v' + p.version + ' · ' + p.speaker)}${rowValue('用途', s.scene)}
-      ${rowValue('情绪与语速', s.emotion + ' · ' + s.pace)}${rowValue('分段', s.segments.length + ' 段 · 段间 ' + s.pause_ms + ' ms')}
-      ${rowValue('表演指令', s.instruct)}</dl>`;
+      content += `<dl>${rowValue('音色版本', p.name + ' · v' + p.version + ' · ' + (p.reference?.label || p.speaker))}${rowValue('用途', s.scene)}
+      ${p.reference ? rowValue('固定声线', p.reference.sha256.slice(0, 12)) : rowValue('情绪与语速', s.emotion + ' · ' + s.pace)}${rowValue('分段', s.segments.length + ' 段 · 段间 ' + s.pause_ms + ' ms')}
+      ${s.instruct ? rowValue('表演指令', s.instruct) : ''}${it.voice_batch ? rowValue('台词编号', it.voice_batch.line_id) : ''}</dl>
+      ${it.voice_batch ? `<a class="soft small" href="/voice?${esc(new URLSearchParams({ project: it.project, batch: it.voice_batch.id }))}">${icon('layers')}打开批量选版</a>` : ''}`;
     }
   } else if (!it.sources.length) {
     content += `<h3>来源</h3><p class="paragraph">${esc(it.type === 'baseline' ? '基准录音，未使用生成提示词。' : '导入的 WAV 暂无原料关联。')}</p>`;

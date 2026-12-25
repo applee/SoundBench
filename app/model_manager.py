@@ -7,8 +7,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-from . import dsp, models, prompts
-from .model_catalog import AUX, TTS, builtin
+from . import dsp, models, prompts, voice_refs
+from .model_catalog import AUX, CLONE, DESIGN, TTS, VOICE_TYPES, builtin
 from .model_library import Library
 from .model_store import local_directory
 from .model_transfers import Transfers
@@ -106,7 +106,15 @@ class Manager:
     def voice_preview(self, data):
         from .speech import preview
 
-        return self.probe(TTS, self.library.store.selected(TTS), sample=preview(data))
+        spec = preview(data, self.db)
+        slug = CLONE if "reference" in spec["speech"]["profile"] else TTS
+        return self.probe(slug, self.library.store.selected(slug), sample=spec)
+
+    def design_voice(self, data):
+        spec = voice_refs.design_spec(data)
+        r = self.probe(DESIGN, self.library.store.selected(DESIGN), sample=spec)
+        uid = ident(r["sample"].rsplit("/", 1)[-1])
+        return voice_refs.designed(self.db, data, spec, self.sample(uid), r["revision"])
 
     def probe(self, slug, slot, *, sample=None):
         with self.db.lock:
@@ -149,8 +157,22 @@ class Manager:
             if music
             else "A single bright bronze bell chimes, clear attack, soft natural ringing decay, isolated sound effect",
         )
-        if slug == TTS:
+        if slug == DESIGN:
+            task.update(
+                sample
+                or voice_refs.design_spec(
+                    dict(
+                        label="模型试音",
+                        style="中年男子，声音温和平稳，咬字清楚。",
+                        prompt="清晨的薄雾散开了，远处传来一声钟响。",
+                        seed=2618,
+                    )
+                )
+            )
+        elif slug in (TTS, CLONE):
             from .speech import prepare
+
+            task["base_probe"] = slug == CLONE and sample is None
 
             profile = dict(
                 speaker="uncle_fu", pace="自然", style="咬字清晰", readings={}, emotion="平静"
@@ -162,6 +184,8 @@ class Manager:
         cache = directory(directory(self.db.runtime, "cache"), "model-tests")
         with tempfile.TemporaryDirectory(dir=cache) as tmp:
             runtime = directory(Path(tmp), "runtime")
+            if slug == CLONE and sample:
+                voice_refs.stage_preview(self.db.root, Path(tmp), sample["speech"]["profile"])
             try:
                 result = subprocess.run(
                     [sys.executable, "-B", "-m", "app.engine"],
@@ -184,10 +208,18 @@ class Manager:
                 or meta.get("revision") != info["revision"]
                 or not wav.is_file()
             ):
-                raise ValueError("试音未完成，请检查模型、MLX 依赖及可用内存")
+                failure = next(
+                    (
+                        json.loads(line[10:])
+                        for line in result.stdout.splitlines()
+                        if line.startswith("JOB_ERROR ")
+                    ),
+                    None,
+                )
+                raise ValueError(failure or "试音未完成，请检查模型、MLX 依赖及可用内存")
             stats = dsp.analyze(wav)
             stats.pop("peaks")
-            expected = (24000, 1) if slug == TTS else (44100, 2)
+            expected = (24000, 1) if slug in VOICE_TYPES else (44100, 2)
             if stats["peak_db"] <= -110 or (stats["sample_rate"], stats["channels"]) != expected:
                 raise ValueError("测试输出为静音或音频格式异常")
             wav.rename(safe_path(cache, task["id"] + ".wav"))

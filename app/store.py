@@ -309,6 +309,7 @@ class Studio:
             "music",
             "speech",
             "retry_of",
+            "voice_batch",
         }
         if set(props) - allowed:
             raise ValueError("导入字段无效")

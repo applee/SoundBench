@@ -19,6 +19,9 @@ AUDIO_CORE = (
 )
 AUX = "translation"
 TTS = "qwen3-tts-customvoice"
+DESIGN = "qwen3-tts-voicedesign"
+CLONE = "qwen3-tts-base"
+VOICE_TYPES = {TTS: "custom_voice", DESIGN: "voice_design", CLONE: "base"}
 
 
 def _known(slug):
@@ -29,8 +32,8 @@ def _known(slug):
 
 def directory_name(slug):
     _known(slug)
-    if slug == TTS:
-        return "qwen3-tts-12hz-1.7b-customvoice-8bit"
+    if slug in VOICE_TYPES:
+        return LOCK[slug]["repo"].split("/")[-1].lower()
     return "translation" if slug == AUX else "stable-audio-3-" + slug
 
 
@@ -85,7 +88,7 @@ class Package:
     def __post_init__(self):
         allowed = set(_known(self.slug)["files"])
         names = {f.path for f in self.files}
-        required = allowed if self.slug in (AUX, TTS) else set(AUDIO_CORE)
+        required = allowed if self.slug in (AUX, *VOICE_TYPES) else set(AUDIO_CORE)
         if not required <= names <= allowed or len(names) != len(self.files):
             raise ValueError("型号与文件清单不一致")
         if not _is_hex(self.revision, 40) or self.size > 16 * 1024**3:

@@ -9,7 +9,7 @@ from pathlib import Path
 
 from .records import BASE, SCHEMA, ident, read_json
 
-RELEASE = "0.5.0"
+RELEASE = "0.6.0"
 DATA = Path(os.environ.get("SOUNDBENCH_DATA", "~/SoundBenchData")).expanduser().absolute()
 HOME = Path(os.environ.get("SOUNDBENCH_HOME", DATA / "workspace")).expanduser().absolute()
 MODELS = Path(os.environ.get("SOUNDBENCH_MODELS", DATA / "models")).expanduser().absolute()

@@ -4,9 +4,12 @@
 
 听到一声撞击，可以从游戏事件找到成品、试听它用到的原料、查看录入的制作配方，再用原提示词和种子试制新声音。多个项目可共用一个 WAV，各自保存剪辑、分组、标签和用途。
 
-SoundBench is a local audio workbench for game developers. Search by prompt, seed, file or gameplay cue, audition a mix and its sources, and reuse one immutable recording in multiple projects. The core runs without a model or cloud account. On Apple silicon you can also generate sound effects, instrumental music, Mandarin character dialogue and narration locally. The current interface is in Chinese.
+SoundBench is a local audio workbench for game developers. Search by prompt, seed, file or gameplay cue, audition a mix and its sources, and reuse one immutable recording in multiple projects. The core runs without a model or cloud account. On Apple silicon you can also generate sound effects, instrumental music, Mandarin character dialogue and narration locally. Design original voices or reuse authorized samples, then record a script and select takes by line ID. The current interface is in Chinese.
 
-## v0.5
+## v0.6
+
+- **[固定声线与声音克隆](docs/voice.md#固定声线)**　用文字设计原创样声，或从本项目选择有授权的人声。按版本绑定样声和逐字稿，为角色复用同一种声音。
+- **[批量台词](docs/voice.md#批量台词)**　导入 CSV、TSV 或 JSONL，核对角色、版本、模型和读法。逐行生成候选，可取消、补录、试听并按编号交付 WAV、SRT 和来源清单。
 
 - **[角色配音和语音旁白](docs/voice.md)**　按项目保存角色音色和版本。用预设音色试读中文台词，调整情绪、语速和读音，按行或空行分段，导出整轨、分段 WAV 和原文字幕。
 
@@ -22,9 +25,9 @@ SoundBench is a local audio workbench for game developers. Search by prompt, see
 - **批量交付**　预检路径和实际 WAV 摘要，生成全量或增量包。输出始终留在本地工作区。
 - **配乐台**　按实际波形标记循环区、校准节拍网格、试听跨接点，叠加项目音效检查听感。将前奏、循环和尾奏分开导出，附采样帧数和来源清单。
 
-v0.5 支持音效、循环配乐、纯器乐主题曲、中文角色台词和旁白。当前仅使用预设音色，未接入声音克隆、歌词演唱或云端推理。生成只在本机运行，仓库不含权重。
+v0.6 支持音效、循环配乐、纯器乐主题曲、中文角色台词和旁白。生成在本机运行，未接入歌词演唱或云端推理。仓库不含模型权重或真人声音。请确认有权使用样声及文本，备份中的样声和授权记录需妥善保管。
 
-从 v0.1 到 v0.4 的任一版本升级时先停服务并按[迁移指南](docs/migration.md)备份。沿用原工作区和模型目录，无需重新导入。模型库独立于工作区备份，请另行保留。
+从 v0.1 到 v0.5 的任一版本升级时先停服务并按[迁移指南](docs/migration.md)备份。沿用原工作区和模型目录，无需重新导入。模型库独立于工作区备份，请另行保留。
 
 ## 启动
 
@@ -81,8 +84,9 @@ printf '%s\n' "$DATA" > .soundbench-data
 ## 从一句台词开始
 
 1. 进入[配音台](http://127.0.0.1:8797/voice)，选择项目，再点「新建音色」。为角色起名，选择预设、情绪和语速。未安装语音模型时可以先保存角色、检查读音和分段。
-2. 在模型管理中准备 Qwen3-TTS。输入一句台词，在「预览读法」中核对多音字。生成两个候选，比较停顿与重音。
-3. 切换到「语音旁白」，按空行划分镜头。用「分段导出」获取完整声音、逐段 WAV、SRT 与参数清单。详见[配音台指南](docs/voice.md)。
+2. 在模型管理中准备 CustomVoice 使用预设。要固定声线，可在配音台点「设计或克隆声线」。用 VoiceDesign 制作样声，或从素材库选择获授权的原件，再用 Base 试读另一句话并保存音色。
+3. 输入台词，在「预览读法」中核对多音字。生成两个候选，比较停顿与重音。多角色可直接打开「批量台词」，按行预检、录制和选版。
+4. 切换到「语音旁白」，按空行划分镜头。用「分段导出」获取完整声音、逐段 WAV、SRT 与参数清单。详见[配音台指南](docs/voice.md)。
 
 ## 从一段音乐开始
 

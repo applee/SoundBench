@@ -12,7 +12,9 @@ const traits = {
   medium: ['Medium', '音效与音乐', 'wave'],
   'small-sfx': ['Small SFX', '游戏音效', 'magic'],
   'small-music': ['Small Music', '背景音乐', 'music'],
-  'qwen3-tts-customvoice': ['Qwen3-TTS', '配音与旁白', 'mic'],
+  'qwen3-tts-customvoice': ['CustomVoice', '预设配音与旁白', 'mic'],
+  'qwen3-tts-voicedesign': ['VoiceDesign', '原创声线', 'magic'],
+  'qwen3-tts-base': ['Base', '样声克隆', 'wave'],
   translation: ['OPUS-MT', '中文提示词', 'languages'],
 };
 const phases = {
@@ -147,7 +149,7 @@ function drawDetail() {
   const versions = [...m.versions].sort((a, b) => Number(b.active) - Number(a.active));
   const newer = m.latest && m.latest.revision !== (active?.revision || m.revision);
   const downloading = issue ? '修复文件' : '手动下载';
-  const voice = m.tasks.includes('voice');
+  const voice = m.tasks.includes('voice') || m.tasks.includes('design');
   const test = m.slug === 'translation' ? '测试翻译' : '生成试音';
   const link = m.slug === 'translation' ? '原始模型' : '模型来源';
   const pending = catalogue.jobs.find((j) => j.model === m.slug && !finished(j));
@@ -157,7 +159,7 @@ function drawDetail() {
  <div class="modelBlock modelIntro">
    ${artwork(m)}
    <div class="modelLead"><h2>${esc(m.name)}</h2>${badge(m)}</div>
-   <p>${esc(m.purpose)}</p>
+   <p>${esc(m.purpose)}${m.slug === 'qwen3-tts-base' ? ' 此处试音只检查模型能否发声。请到配音台绑定样声，再试听克隆效果。' : ''}</p>
    <div class="specs"><span>${icon('chip')}${esc(m.hardware)}</span><span>${icon('drive')}${pretty(m.size)} 安装包</span></div>
    <div class="modelActions">
     ${available ? `<button class="primary" id="probeModel" data-action="test" ${catalogue.testing ? 'disabled' : ''}>${icon(m.slug === 'translation' ? 'languages' : 'play')}${catalogue.testing ? '测试中…' : test}</button>` : ''}

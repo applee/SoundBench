@@ -109,11 +109,18 @@ models/
 
 ## Qwen3-TTS · 角色配音和旁白
 
-在 Apple 芯片 Mac 上共用上文的 `requirements-mlx.lock` 环境。使用 [Qwen3-TTS 1.7B CustomVoice](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice) 的 [MLX 8bit 转换版](https://huggingface.co/mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit/tree/41d3337e8b7f2843a75841595fc14e4b9a7a4b96)，简称 `qwen3-tts-customvoice`。内置修订 `41d3337e8b7f2843a75841595fc14e4b9a7a4b96` 共 13 个文件，约 3.08 GB。平台、内存和运行库需通过试音确认。模型卡标注 Apache-2.0，请分别核对原模型和转换版本的来源、条件及发布用途。
+在 Apple 芯片 Mac 上共用上文的 `requirements-mlx.lock` 环境。三个版本的用途不同，可分别安装。表中链接指向 [Qwen3-TTS](https://github.com/QwenLM/Qwen3-TTS#voice-design-then-clone) 的 MLX 1.7B、12 Hz、8bit 转换版本固定修订。每套清单包含 13 个文件。
 
-- [模型管理](http://127.0.0.1:8797/models?model=qwen3-tts-customvoice)支持手动下载、离线安装、校验、试音和修订切换。离线目录应包含清单中全部文件及完整的 `speech_tokenizer/`。不能混用 Base、VoiceDesign、0.6B 或其他量化版本。
-- 使用未托管目录时，目录名为 `qwen3-tts-12hz-1.7b-customvoice-8bit`，仅识别内置修订。使用其他兼容修订请从模型管理页检查并安装。语音模型独立于音效和音乐的项目默认值。
-- 生成接口仅读取本机模型和预设音色。中文台词不走提示词翻译。见[配音台](voice.md)。
+| 模型与内置修订 | 命令行名称 | 安装量 | 用途 |
+| --- | --- | --- | --- |
+| [CustomVoice](https://huggingface.co/mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit/tree/41d3337e8b7f2843a75841595fc14e4b9a7a4b96) | `qwen3-tts-customvoice` | 约 3.08 GB | 九个预设，支持表演指令 |
+| [VoiceDesign](https://huggingface.co/mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-8bit/tree/f90d617701d9f7f4ca499291e0b57f2b3c2fd2ee) | `qwen3-tts-voicedesign` | 约 3.08 GB | 用原创描述和试读原文设计新样声 |
+| [Base](https://huggingface.co/mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit/tree/e7dd0585652209fa0d7783659aad4e8a324de11c) | `qwen3-tts-base` | 约 3.10 GB | 使用项目样声和逐字稿为固定角色录制新对白和旁白 |
+
+- [模型管理](http://127.0.0.1:8797/models?model=qwen3-tts-voicedesign)提供手动下载、离线安装、校验、试音和修订切换。离线目录应包含清单中的全部文件以及完整的 `speech_tokenizer/`。三种主权重不可混用。下载预览只复用核对过文件大小和 SHA-256 的内容，网络传输量和安装占用分别计算。
+- 使用未托管目录时，分别命名为 `qwen3-tts-12hz-1.7b-customvoice-8bit`、`qwen3-tts-12hz-1.7b-voicedesign-8bit`、`qwen3-tts-12hz-1.7b-base-8bit`，仅识别内置修订。三套模型的启用版本独立，均不影响音效或音乐的项目默认值。
+- 已有获准使用的样声时，固定声线录制只需 Base。生成原创样声另需 VoiceDesign。管理页的 Base 通用试音只检查模型能否发声。请在[配音台](voice.md)绑定真实要用的样声试听。中文台词直接使用原文和读音词典。
+- 模型卡标注 Apache-2.0。请分别核对原始模型、转换版本、样声和文本的许可与用途。随代码发布时请排除私人样声和授权资料。
 
 ## 中文提示词
 

@@ -5,7 +5,7 @@ import wave
 from io import BytesIO
 from zipfile import ZipFile
 
-from . import speech
+from . import models, speech
 from .production import as_record, folder, publish, seal, subdirs, unseal
 from .records import digest, ident, numeric, safe_path
 
@@ -16,6 +16,10 @@ def validate(item):
         meta = item["speech"]
         profile = meta["profile"]
         ident(profile["id"])
+        if profile.get("reference"):
+            if item.get("model") != models.VOICE_CLONE.id:
+                raise ValueError("固定声线必须使用 Base 模型")
+            speech.check_profile(profile)
         numeric(profile["version"], 1, 2**31, "音色版本", True)
         if profile["project_id"] != item["project_id"] or item["task"] != item["type"]:
             raise ValueError("音色项目或任务不匹配")
@@ -46,6 +50,13 @@ def _time(frame):
     return f"00:{minutes:02}:{ss:02},{ms:03}"
 
 
+def subtitles(item):
+    return "".join(
+        f"{i}\n{_time(cue['start_frame'])} --> {_time(cue['end_frame'])}\n{cue['text']}\n\n"
+        for i, cue in enumerate(item["speech"]["segments"], 1)
+    )
+
+
 def bundle(db, uid):
     item = db.get(ident(uid))
     if item["type"] not in speech.LIMITS:
@@ -68,17 +79,15 @@ def bundle(db, uid):
             k: v for k, v in item.items() if k not in ("peaks", "projects", "project_ids", "favorite")
         }
         z.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
-        subtitles = []
         for index, cue in enumerate(item["speech"]["segments"], 1):
             start, end = cue["start_frame"], cue["end_frame"]
-            subtitles.append(f"{index}\n{_time(start)} --> {_time(end)}\n{cue['text']}\n\n")
             audio.setpos(start)
             line = BytesIO()
             with wave.open(line, "wb") as wav:
                 wav.setparams(audio.getparams())
                 wav.writeframes(audio.readframes(end - start))
             z.writestr(f"lines/{index:03}.wav", line.getvalue())
-        z.writestr("subtitles.srt", "".join(subtitles))
+        z.writestr("subtitles.srt", subtitles(item))
     return package.getvalue()
 
 

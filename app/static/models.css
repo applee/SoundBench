@@ -173,6 +173,12 @@
   width: 22px;
   height: 22px;
 }
+[data-slug='qwen3-tts-voicedesign'] {
+  --tone: #c3a5fa;
+}
+[data-slug='qwen3-tts-base'] {
+  --tone: #82d9be;
+}
 [data-slug='qwen3-tts-customvoice'] {
   --tone: #efa7b9;
 }
@@ -259,7 +265,7 @@
 }
 .modelArt {
   position: absolute;
-  width: 34%;
+  width: 30%;
   height: 88px;
   top: 20px;
   right: 2%;
@@ -545,6 +551,13 @@ progress::-webkit-progress-value {
 }
 .modelPage button:disabled {
   cursor: wait;
+}
+@media (min-width: 1051px) {
+  .modelIntro > .modelLead,
+  .modelIntro > p,
+  .modelIntro > .specs {
+    max-width: 65%;
+  }
 }
 @media (max-width: 1050px) {
   .modelColumns {

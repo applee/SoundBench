@@ -54,7 +54,7 @@ M=$(./soundbench import ./mix.wav --project 山谷 --title 石块落水 --usage 
 
 ## 管理本机模型
 
-`models` 返回音效和配乐列表 `models`、项目默认值 `defaults` 和独立的语音模型状态 `speech`。`model list` 查询模型库本身，包含翻译模型、安装位置、空间、修订、各安装版本与传输任务。两者均不联网。
+`models` 返回音效和配乐列表 `models`、项目默认值 `defaults` 和语音模型状态 `speech`（预设）、`design`（原创样声）和 `clone`（固定声线）。`model list` 查询模型库本身，包含翻译模型、安装位置、空间、修订、各安装版本与传输任务。两者均不联网。
 
 ```bash
 ./soundbench model list
@@ -115,7 +115,7 @@ M=$(./soundbench import ./mix.wav --project 山谷 --title 石块落水 --usage 
 
 ## 角色与旁白
 
-用 `voice list` 查看预设和版本，`voice save` 保存完整音色，`voice plan` 预览读法。`generate --task voice` 和 `generate --task narration` 接受 `--profile` 指定的版本，批次大小为 1–4。时长由朗读内容决定，无需设置时长、步数或英文输入。`voice export` 按素材 ID 输出原声、逐段 WAV、字幕与参数清单。参见[完整命令示例](voice.md)。
+用 `voice list` 查看预设、项目样声和版本，`voice save` 保存完整音色，`voice plan` 预览读法。`generate --task voice` 和 `generate --task narration` 接受 `--profile` 指定的版本，批次大小为 1–4。时长由朗读内容决定，无需设置时长、步数或英文输入。`voice export` 按素材 ID 输出原声、逐段 WAV、字幕与参数清单。`voice design` 生成样声，`voice reference` 保存有权使用的本项目原件和逐字稿，`voice save --reference` 绑定样声。`voice batch` 预检剧本，带 `--apply` 提交。`voice batches`、`status`、`cancel`、`retry` 和 `deliver` 用于批次管理和选版。参见[完整命令示例](voice.md)。
 
 ## HTTP
 
@@ -134,10 +134,19 @@ M=$(./soundbench import ./mix.wav --project 山谷 --title 石块落水 --usage 
 | `POST /api/annotate` | `id`、`project`、`data`，仅替换提供的项目标注字段 |
 | `POST /api/preview`、`POST /api/export` | `id` 和 `settings`。试听返回 WAV，导出返回路径、摘要与实际设置 |
 | `GET /api/voices?project=Demo` | 当前项目的音色版本、支持的预设、情绪语速相关选项与语音模型状态 |
-| `POST /api/voices/save` | `project`、`name`、`speaker`，可选 `style`、`emotion`、`pace`、`readings` 对象。同名音色另存新版本必须传最新 `previous` ID |
-| `POST /api/voices/preview` | 传 `speaker`、单行 `prompt` 及可选音色设置。返回本机试听缓存地址，不创建任务 |
+| `POST /api/voices/design` | `project`、`label`、`style`、`prompt`，可选 `seed`。返回含 ID 的原创样声记录 |
+| `POST /api/voices/reference` | `project`、`item`、`label`、`prompt`（逐字稿）、`rights`（授权记录）和布尔值 `consent=true` |
+| `GET /api/voices/reference/ID?project=Demo` | 当前项目的样声 WAV |
+| `POST /api/voices/save` | `project`、`name` 和一个声源。预设使用 `speaker`，可选 `style`、`emotion`、`pace`。固定声线使用 `reference` 样声 ID。均可传 `readings` 对象。同名音色另存新版本必须传最新 `previous` ID |
+| `POST /api/voices/preview` | 传 `speaker` 或 `project` 与 `reference`，加单行 `prompt` 及可选音色设置。返回本机试听缓存地址，不创建任务 |
 | `POST /api/voices/plan` | 与语音生成相同的 `project`、`task`、`profile`、`prompt` 和表演选项。返回原文、实际读法和分段 |
 | `POST /api/voices/export` | `{"id":"素材ID"}`，返回分段包路径、段数和摘要 |
+| `POST /api/voice-batches/plan` | `project`、`name`、`script` 字符串。查看 `rows`、`errors`、`missing`、`ready`、`token` |
+| `POST /api/voice-batches/start` | 原预检参数加 `token`。返回批次和任务，重复提交同一令牌返回原批次 |
+| `GET /api/voice-batches?project=Demo` | 按创建时间倒序列出批次 |
+| `GET /api/voice-batches/ID?project=Demo` | 批次详情，包括每行的候选 ID 列表和已导出选版 |
+| `POST /api/voice-batches/cancel`、`POST /api/voice-batches/retry` | `project` 与批次 `id`。取消未完成任务或补录缺失候选 |
+| `POST /api/voice-batches/export` | `project`、批次 `id`、可选 `choices` 对象（台词编号到候选素材 ID）。返回压缩包路径、摘要和选版记录 |
 | `GET /api/models?project=Demo&verify=1` | 支持的模型、本地状态、项目默认值和可选文件校验 |
 | `GET /api/model-manager` | 模型目录、版本、存储和安装任务。只查询本机 |
 | `GET /api/model-manager/jobs/ID`、`GET /api/model-manager/sample/ID` | 安装进度、试音 WAV。试听支持 Range |
@@ -159,6 +168,6 @@ curl --fail --noproxy '*' 'http://127.0.0.1:8797/api/annotate' \
 
 生成请求接受 `prompt`，可加 `caption`、`project`、`collection`、`title`、`task`、`model`、`duration`、`count`、`seed`、`steps`。音乐任务还接受 `bpm`、`meter`、`structure`。
 
-[角色配音与语音旁白](voice.md)使用 `task=voice` 或 `task=narration`，传 `project`、音色版本 ID `profile` 和原文 `prompt`。可选 `scene`、`emotion`、`pace`、`direction`、`pause_ms` 和 `split`（`line` 或 `paragraph`）。实际读法由角色词典生成，时长取决于朗读结果，不用传 `caption`、`duration` 或 `steps`。`GET /api/items` 支持按 `character`、`scene`、`profile` 和 `model` 过滤，模型可传完整 ID 或已支持的简称。
+[角色配音与语音旁白](voice.md)使用 `task=voice` 或 `task=narration`，传 `project`、音色版本 ID `profile` 和原文 `prompt`。可选 `scene`、`emotion`、`pace`、`direction`、`pause_ms` 和 `split`（`line` 或 `paragraph`）。绑定样声时省略 `emotion`、`pace`、`direction`。实际读法由角色词典生成，时长取决于朗读结果，不用传 `caption`、`duration` 或 `steps`。`GET /api/items` 支持按 `character`、`scene`、`profile` 和 `model` 过滤，模型可传完整 ID 或已支持的简称。
 
 字符串查询参数需做 URL 编码。JSON 请求正文通常上限为 32 KiB，批量交付上限为 512 KiB，复听视频与 WAV 使用独立的二进制上传格式。大批历史关系建议使用[迁移清单](migration.md)。

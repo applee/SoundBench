@@ -1,0 +1,375 @@
+/* Voice sources and script sessions use the same dialog shell as preset voices. */
+#batchOpen {
+  font-size: 13px;
+  padding-inline: 12px;
+}
+.designEntry {
+  display: flex;
+  width: 100%;
+  margin-top: 14px;
+  padding: 8px 12px;
+  border-color: #4e423a;
+  background: #332823;
+  color: #ffa978;
+  font-size: 13px;
+}
+.designEntry:hover {
+  background: #432f25;
+  border-color: #925537;
+}
+.designEntry svg:last-child {
+  margin-left: auto;
+  width: 14px;
+}
+#pinnedVoice,
+#referenceCard:not(:empty),
+#sourceEditor {
+  margin-top: 13px;
+  padding: 13px;
+  background: #16181c;
+  border-radius: 10px;
+  border: 1px solid var(--edge);
+  min-width: 0;
+}
+#pinnedVoice b {
+  font-weight: 500;
+  font-size: 12px;
+  color: #98dbc7;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+#pinnedVoice b svg {
+  width: 14px;
+  height: 14px;
+}
+#pinnedVoice audio,
+#referencePane audio {
+  display: block;
+  width: 100%;
+  height: 34px;
+  margin-top: 10px;
+  min-width: 0;
+}
+#pinnedVoice .voiceN,
+#referenceCard .voiceN {
+  font-size: 11px;
+}
+.voiceVersions p:empty {
+  display: none;
+}
+#referenceTiming {
+  grid-column: span 2;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--sub);
+  line-height: 1.6;
+}
+#referenceTiming b {
+  font-size: 13px;
+  font-weight: 550;
+  color: #9dd7c8;
+}
+#referencePane .sourceTabs button {
+  background: #23252a;
+}
+#referencePane .sourceTabs .chosen {
+  background: #392921;
+}
+#referencePane #recordReference {
+  width: 100%;
+  border-color: #935937;
+  background: #392920;
+  color: #ffab77;
+}
+#referencePane #recordReference:hover {
+  background: #483325;
+}
+#referencePane #referenceNote a {
+  color: var(--hot);
+  white-space: nowrap;
+}
+#referencePane #referenceNote svg {
+  width: 13px;
+  height: 13px;
+  vertical-align: text-bottom;
+}
+#referencePane details {
+  margin: 6px 0 0;
+  font-size: 12px;
+}
+#referencePane .refConsent {
+  font-size: 12px;
+  margin-bottom: 14px;
+  line-height: 1.7;
+}
+#referencePane .refConsent input {
+  accent-color: var(--hot);
+  vertical-align: middle;
+}
+#modal:has(#referencePane:not([hidden])) {
+  width: 610px;
+}
+#modal:has(#batchInput) {
+  width: 850px;
+}
+#modal:has(#batchInput) .modalHeading h2 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#body .batchTools {
+  margin: 12px 0 5px;
+}
+#body .batchTools label {
+  margin: 0;
+}
+#batchScript {
+  font: 13px/1.8 var(--mono);
+  tab-size: 3;
+  min-height: 120px;
+}
+#batchPlan {
+  width: 100%;
+}
+#batchCheck h3 {
+  margin: 18px 0 7px;
+}
+#batchCheck .error {
+  margin: 6px 0;
+  font-size: 13px;
+}
+#batchSelect {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+}
+#batchOutputs > .sampleRow {
+  margin-top: 16px;
+}
+#batchInfo {
+  margin-top: 16px;
+  font-size: 13px;
+  color: var(--sub);
+}
+#batchInfo b {
+  font-weight: 550;
+  color: var(--fg);
+}
+#batchInfo progress {
+  display: block;
+  width: 100%;
+  height: 7px;
+  margin-top: 7px;
+  accent-color: #87d3b9;
+}
+.batchRow {
+  display: grid;
+  grid-template-columns: minmax(105px, 1fr) minmax(0, 2.2fr) minmax(176px, 1.25fr);
+  align-items: center;
+  border-bottom: 1px solid #36383e;
+  gap: 12px;
+  padding: 13px 0;
+}
+.batchRow:last-child {
+  border-bottom: none;
+}
+.batchWho b {
+  font-size: 13px;
+  font-weight: 550;
+  color: #ffd2b6;
+}
+.batchWho .voiceN,
+.batchWords small {
+  display: block;
+  margin-top: 4px;
+  color: var(--sub);
+  font-size: 12px;
+}
+.batchWords {
+  font-size: 14px;
+  line-height: 1.7;
+}
+.batchWords .written {
+  white-space: pre-line;
+}
+.batchRow > .voiceN {
+  font-size: 12px;
+  text-align: right;
+  color: #abdbc9;
+}
+.takeOptions {
+  display: flex;
+  gap: 7px;
+  justify-content: flex-end;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.takeOptions small {
+  color: var(--sub);
+}
+.batchTake {
+  display: flex;
+  background: #17191d;
+  border: 1px solid #3a3c42;
+  border-radius: 8px;
+  padding: 2px;
+}
+.batchTake button {
+  min-height: 30px;
+  min-width: 31px;
+  border-radius: 6px;
+  padding-inline: 6px;
+  gap: 3px;
+  font: 12px var(--mono);
+}
+.batchTake svg {
+  width: 14px;
+  height: 14px;
+}
+.batchTake [data-pick] svg {
+  width: 12px;
+  opacity: 0.24;
+}
+.batchTake [data-pick][aria-pressed='true'] {
+  color: #99e4cb;
+  background: #24453d;
+}
+.batchTake [data-pick][aria-pressed='true'] svg {
+  opacity: 1;
+}
+.batchTake [data-play][aria-pressed='true'] {
+  color: var(--hot);
+}
+#batchRows,
+#batchCheck:not(:empty) {
+  max-height: clamp(240px, calc(87vh - 429px), 60vh);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-gutter: stable;
+  padding-inline-end: 6px;
+}
+#batchControls {
+  padding-top: 12px;
+  border-top: 1px solid #42454b;
+  margin-top: 4px;
+  padding-bottom: 6px;
+}
+#batchControls .primary {
+  margin-top: 0;
+  flex: 1;
+}
+#deliveryResult code {
+  display: block;
+  white-space: normal;
+  font-size: 12px;
+  color: #adb2bb;
+  margin-bottom: 12px;
+}
+@media (max-width: 710px) {
+  #batchOpen {
+    padding-inline: 7px;
+    min-height: 32px;
+    font-size: 12px;
+    gap: 4px;
+  }
+  #pinnedVoice {
+    grid-column: 1/-1;
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    padding: 6px 10px;
+    margin-top: 0;
+  }
+  #pinnedVoice .voiceN {
+    display: none;
+  }
+  #pinnedVoice b {
+    flex: none;
+  }
+  #pinnedVoice audio {
+    margin: 0;
+    flex: 1;
+    width: 0;
+  }
+  .designEntry {
+    margin-top: 8px;
+    padding-block: 5px;
+    min-height: 32px;
+  }
+  .batchRow {
+    grid-template-columns: 1fr;
+    gap: 7px;
+  }
+  .batchWho {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .batchWho .voiceN {
+    margin-top: 0;
+  }
+  .takeOptions {
+    justify-content: flex-start;
+  }
+  .batchTake button {
+    min-height: 36px;
+    min-width: 36px;
+  }
+  .batchRow > .voiceN {
+    text-align: left;
+  }
+  #body .batchTools {
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+  #body .batchTools button {
+    padding-inline: 5px;
+  }
+  #batchControls {
+    flex-wrap: wrap;
+  }
+  #batchControls button {
+    width: 100%;
+  }
+}
+@media (max-width: 440px) {
+  #batchOpen svg,
+  #backLibrary svg,
+  #voiceModel svg,
+  .batchTools > .spacer,
+  .batchTools label {
+    display: none;
+  }
+  .voiceBar {
+    gap: 4px;
+  }
+  #body .batchTools {
+    justify-content: space-between;
+  }
+  .batchTools button svg {
+    display: none;
+  }
+  #sourceEditor {
+    padding: 10px;
+  }
+}
+@media (max-width: 350px) {
+  .voiceBar .brand img {
+    display: none;
+  }
+  .sourceTabs svg {
+    display: none;
+  }
+  #pinnedVoice b svg {
+    display: none;
+  }
+  #pinnedVoice {
+    gap: 4px;
+    padding: 4px;
+  }
+}

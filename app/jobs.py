@@ -9,7 +9,7 @@ import threading
 import traceback
 from importlib.metadata import version
 
-from . import models, speech
+from . import models, speech, voice_refs
 from .records import BASE, category, key, label, now, numeric, text
 
 
@@ -45,15 +45,22 @@ class Runner:
         threading.Thread(target=self.loop, daemon=True, name="jobs").start()
 
     def submit(self, d):
+        return self._enqueue(self.prepare(d))
+
+    def prepare(self, d):
         project = category(d.get("project", ""))
         task_type = d.get("task", "sfx")
         is_speech = task_type in models.SPEECH.tasks
-        model = models.for_task(self.db, project, task_type, d.get("model"))
         if is_speech:
             spec = speech.plan(self.db, d)
             profile = spec["speech"]["profile"]
+            expected = models.VOICE_CLONE if profile.get("reference") else models.SPEECH
+            if d.get("model") is not None and models.resolve(d["model"]) != expected:
+                raise ValueError("所选模型与角色音色类型不匹配")
+            model = models.for_task(self.db, project, task_type, expected.slug)
             title = f"{profile['name']} · {label(spec['prompt'])}"
         else:
+            model = models.for_task(self.db, project, task_type, d.get("model"))
             spec = self._audio(d, task_type, model)
             title = label(spec["prompt"])
         task = dict(
@@ -76,7 +83,7 @@ class Runner:
             model_slot=model["slot"],
             collection=text(d.get("collection", ""), 80, False),
         )
-        return self._enqueue(task)
+        return task
 
     @staticmethod
     def _audio(d, task_type, model):
@@ -134,7 +141,13 @@ class Runner:
         )
 
     def retry(self, job_id):
+        with self.db.lock:
+            return self._enqueue(self.prepare_retry(job_id))
+
+    def prepare_retry(self, job_id):
         old = self.lookup(job_id)
+        if "voice_batch" in old and any(j.get("retry_of") == job_id for j in self.db.jobs.values()):
+            raise ValueError("此台词已补录，请查看最近任务")
         if (
             old.get("archived")
             or old["status"] not in ("error", "cancelled")
@@ -144,6 +157,8 @@ class Runner:
         mode = old.get("task", "sfx")
         if mode in models.SPEECH.tasks:
             project = old["project"]
+            if old.get("speech", {}).get("profile", {}).get("reference"):
+                voice_refs.resolve(self.db.root, old["speech"]["profile"])
             speech.check_job(
                 old,
                 self.db.registry.pid(project),
@@ -189,7 +204,34 @@ class Runner:
             model_slot=model["slot"],
             retry_of=job_id,
         )
-        return self._enqueue(task)
+        if "voice_batch" in old:
+            meta = old["voice_batch"]
+            task["voice_batch"] = dict(meta, offset=meta["offset"] + old["done"])
+        return task
+
+    def enqueue_script(self, tasks):
+        """Check and persist all rows before making any of them runnable."""
+        from .records import safe_path
+
+        with self.db.lock:
+            if self.closing or self.probing or self.q.qsize() + len(tasks) > 64:
+                raise ValueError("队列容量不足或工作台忙，请稍后再试")
+            paths = {t["id"]: safe_path(self.db.job_folder, t["id"] + ".json") for t in tasks}
+            if len(paths) != len(tasks) or any(
+                p.exists() or uid in self.db.jobs for uid, p in paths.items()
+            ):
+                raise ValueError("任务 ID 冲突，请重试")
+            try:
+                for t in tasks:
+                    self.db.save_job(t)
+            except (OSError, ValueError):
+                for uid, path in paths.items():
+                    self.db.jobs.pop(uid, None)
+                    path.unlink(missing_ok=True)
+                self.db.touch()
+                raise
+            for t in tasks:
+                self.q.put(t)
 
     def _enqueue(self, task):
         with self.db.lock:
@@ -315,6 +357,7 @@ class Runner:
                         elapsed_s=info["seconds"],
                         device=info["device"],
                         batch=j["id"],
+                        **({"voice_batch": j["voice_batch"]} if "voice_batch" in j else {}),
                         variant=i + 1,
                     ),
                 )

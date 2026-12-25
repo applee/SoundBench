@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import dsp, models, speech, speech_output
+from . import dsp, models, speech, speech_output, voice_batches, voice_refs
 from .config import HOME, HOST, PORT, RELEASE, exclusive_workspace, instance, model_info
 from .jobs import Runner, translate_prompt
 from .model_manager import Manager
@@ -24,6 +24,9 @@ ADDRESS = ("127.0.0.1", PORT)
 FILES = {
     "/": ("index.html", "text/html"),
     "/voice": ("voice.html", "text/html"),
+    "/voice_sources.js": ("voice_sources.js", "text/javascript"),
+    "/voice_batch.js": ("voice_batch.js", "text/javascript"),
+    "/voice_tools.css": ("voice_tools.css", "text/css"),
     "/voice_takes.js": ("voice_takes.js", "text/javascript"),
     "/voice.js": ("voice.js", "text/javascript"),
     "/voice.css": ("voice.css", "text/css"),
@@ -156,6 +159,19 @@ class Handler(BaseHTTPRequestHandler):
             if route.startswith("/api/model-manager/jobs/"):
                 uid = ident(route.removeprefix("/api/model-manager/jobs/"))
                 return self.send_data(self.server.manager.transfers.get(uid))
+            if route.startswith("/api/voices/reference/"):
+                return self.media(
+                    voice_refs.audio(db, arg("project"), route.removeprefix("/api/voices/reference/")),
+                    "audio/wav",
+                )
+            if route == "/api/voice-batches":
+                return self.send_data(voice_batches.history(db, arg("project")))
+            if route.startswith("/api/voice-batches/"):
+                return self.send_data(
+                    voice_batches.snapshot(
+                        db, arg("project"), route.removeprefix("/api/voice-batches/")
+                    )
+                )
             if route == "/api/voices":
                 return self.send_data(speech.bank(db, arg("project")))
             if route == "/api/models":
@@ -291,7 +307,11 @@ class Handler(BaseHTTPRequestHandler):
                         if collection:
                             db.annotate(item["id"], item["project"], {"collection": collection})
                         return self.send_data(item)
-            limit = 512 * 1024 if route == "/api/deliver" else 32768
+            limit = (
+                512 * 1024
+                if route in ("/api/deliver", "/api/voice-batches/plan", "/api/voice-batches/start")
+                else 32768
+            )
             if size > limit or self.headers.get_content_type() != "application/json":
                 raise ValueError("请使用 JSON 格式")
             data = json.loads(self.rfile.read(size))
@@ -304,6 +324,23 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_data(self.server.manager.action(data))
                 except OSError as exc:
                     raise ValueError("模型目录不可用，请检查磁盘和读写权限") from exc
+            if route == "/api/voice-batches/plan":
+                return self.send_data(voice_batches.plan(db, data))
+            if route == "/api/voice-batches/start":
+                return self.send_data(voice_batches.start(runner, data))
+            if route in ("/api/voice-batches/cancel", "/api/voice-batches/retry"):
+                operation = voice_batches.cancel if route.endswith("/cancel") else voice_batches.retry
+                return self.send_data(operation(runner, data.get("project", ""), data.get("id")))
+            if route == "/api/voice-batches/export":
+                return self.send_data(
+                    voice_batches.export(
+                        db, data.get("project", ""), data.get("id"), data.get("choices", {})
+                    )
+                )
+            if route == "/api/voices/design":
+                return self.send_data(self.server.manager.design_voice(data))
+            if route == "/api/voices/reference":
+                return self.send_data(voice_refs.from_item(db, data))
             if route == "/api/voices/preview":
                 return self.send_data(self.server.manager.voice_preview(data))
             if route == "/api/voices/save":
@@ -354,7 +391,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_data(db.export(data))
             if route == "/api/reveal":
                 location = db.exports
-                if data.get("voice"):
+                if data.get("voice_delivery"):
+                    location = Path(
+                        voice_batches.exported(db, data.get("project", ""), data["voice_delivery"])[
+                            "path"
+                        ]
+                    )
+                elif data.get("voice"):
                     item = db.get(ident(data["voice"]))
                     location = Path(speech_output.exported(db, item["project"], item["id"])["path"])
                 elif data.get("music"):

@@ -36,7 +36,7 @@ function showResult(item) {
     : `<div id="takeText">${esc(item.prompt)}</div>`;
   const library = new URLSearchParams({ item: item.id, project: item.project });
   $('takePanel').innerHTML = `<h3 class="takeName">${esc(item.title)}</h3>
-    <p>${esc(p.name)} · v${p.version} · ${esc(s.scene)} · ${esc(s.emotion)} · ${esc(s.pace)}</p>
+    <p>${esc(p.name)} · v${p.version} · ${esc(s.scene)} · ${p.reference ? '固定声线' : esc(s.emotion) + ' · ' + esc(s.pace)}</p>
     <div class="takeControl"><button id="listenToggle" class="primary" aria-label="播放或暂停">${icon('play')}</button>
     <div class="takeRail"><div class="listenWave">${wave('raw')}${wave('played')}<input id="seek" type="range" min="0" max="${item.duration}" value="0" step="0.001" aria-label="播放位置"></div>
      <div class="vLine"><span class="voiceN" id="takeTime">0.00 s</span><span class="voiceN">${item.duration.toFixed(2)} s</span></div>
@@ -123,7 +123,7 @@ async function reuseTake(item) {
   showResult(item);
   await loadList(false);
   resumeJobs();
-  if (bank.model.revision && item.revision !== bank.model.revision)
+  if (activeVoiceModel().revision && item.revision !== activeVoiceModel().revision)
     toast('当前模型修订与原录音不同，请先核对版本。', true);
 }
 function updatePlayhead() {

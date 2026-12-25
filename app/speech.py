@@ -5,8 +5,8 @@ from __future__ import annotations
 import re
 from collections import defaultdict
 
-from . import models
-from .model_catalog import TTS
+from . import models, voice_refs
+from .model_catalog import CLONE, DESIGN, TTS
 from .production import folder, seal, unseal
 from .records import SCHEMA, category, ident, key, now, numeric, safe_path, text
 
@@ -26,7 +26,7 @@ SCENES = ("剧情", "登场", "技能", "受伤", "胜利", "败退", "交互", 
 LIMITS = {"voice": 160, "narration": 1200}
 MAX_SEGMENTS = 48
 RATE = 24000
-PROFILE_FIELDS = {"name", "speaker", "style", "emotion", "pace", "readings"}
+PROFILE_FIELDS = {"reference", "name", "speaker", "style", "emotion", "pace", "readings"}
 LINE_FIELDS = {
     "task",
     "project",
@@ -60,7 +60,27 @@ def _pace(value):
 
 def _settings(data):
     speaker = data.get("speaker")
-    if not isinstance(speaker, str) or speaker not in SPEAKERS:
+    ref = data.get("reference")
+    if ref is not None:
+        if (
+            speaker != "reference"
+            or not isinstance(ref, dict)
+            or set(ref) != {"id", "sha256", "record_sha256", "label"}
+            or not ident(ref["id"])
+            or not _plain(ref["label"], 60)
+            or not all(
+                isinstance(ref[k], str) and re.fullmatch("[0-9a-f]{64}", ref[k])
+                for k in ("sha256", "record_sha256")
+            )
+        ):
+            raise ValueError("样声绑定不完整")
+        if (
+            data.get("emotion", "随样声") != "随样声"
+            or data.get("pace", "自然") != "自然"
+            or data.get("style", "")
+        ):
+            raise ValueError("克隆模式沿用样声的语气和节奏")
+    elif not isinstance(speaker, str) or speaker not in SPEAKERS:
         raise ValueError("请选择支持的预设音色")
     rules = data.get("readings", {})
     if not isinstance(rules, dict) or len(rules) > 40:
@@ -76,10 +96,17 @@ def _settings(data):
         name=_plain(data.get("name"), 32),
         speaker=speaker,
         style=_plain(data.get("style", ""), 160, False),
-        emotion=_plain(data.get("emotion", "平静"), 24),
+        emotion=_plain(data.get("emotion", "随样声" if ref else "平静"), 24),
+        **({"reference": ref} if ref else {}),
         pace=_pace(data.get("pace", "自然")),
         readings=readings,
     )
+
+
+def check_profile(row):
+    """Check the persisted settings without consulting a working model or reference file."""
+    if any(row.get(k) != v for k, v in _settings(row).items()):
+        raise ValueError("音色设置不一致")
 
 
 def profiles(db, project):
@@ -92,13 +119,12 @@ def profiles(db, project):
         for path in folder(db, project, "voices").glob("*.json"):
             try:
                 row = unseal(path)
-                settings = _settings(row)
+                check_profile(row)
                 if (
                     row["schema"] != SCHEMA
                     or row["project_id"] != pid
                     or ident(row["id"]) != path.stem
                     or type(row["version"]) is not int
-                    or any(row[k] != v for k, v in settings.items())
                     or not text(row["created"], 64)
                     or not isinstance(row["previous"], str)
                 ):
@@ -121,7 +147,7 @@ def save(db, data):
     if set(data) - PROFILE_FIELDS - {"project", "previous"}:
         raise ValueError("音色参数无效")
     project = category(data.get("project", ""))
-    settings = _settings(data)
+    settings = _settings(voice_refs.bind(db, project, data))
     with db.lock:
         latest = next(
             (v for v in profiles(db, project) if v["name"].casefold() == settings["name"].casefold()),
@@ -151,15 +177,27 @@ def save(db, data):
 
 def bank(db, project):
     project = category(project)
+    errors = {}
+    references = voice_refs.listing(db, project, errors=errors)
+    actors = profiles(db, project)
+    ids = {r["id"] for r in references}
+    for actor in actors:
+        ref = actor.get("reference")
+        if ref and ref["id"] not in ids:
+            errors.setdefault(ref["id"], "样声目录缺失")
     return dict(
         project=project,
-        profiles=profiles(db, project),
+        profiles=actors,
         speakers=SPEAKERS,
         paces=PACES,
         scenes=SCENES,
         limits=LIMITS,
         max_segments=MAX_SEGMENTS,
         model=models.inspect(TTS),
+        design=models.inspect(DESIGN),
+        clone=models.inspect(CLONE),
+        references=references,
+        reference_errors=errors,
     )
 
 
@@ -222,6 +260,10 @@ def prepare(profile, data):
     tone = "以旁白的口吻叙述" if narration else "像角色在现场说话"
     parts = [profile["style"], f"{tone}，情绪{emotion}，语速{pace}", direction]
     instruction = "。".join(s.rstrip("。") for s in parts if s) + "。"
+    if profile.get("reference"):
+        if emotion != "随样声" or pace != "自然" or direction:
+            raise ValueError("克隆模式沿用样声，不支持单独设置情绪、语速或表演指令")
+        instruction = ""
     meta = dict(
         profile=profile,
         split=split,
@@ -237,11 +279,16 @@ def prepare(profile, data):
     return dict(task=task, prompt=prompt, caption=caption, speech=meta)
 
 
-def preview(data):
-    if set(data) - PROFILE_FIELDS - {"prompt"}:
+def preview(data, db=None):
+    if set(data) - PROFILE_FIELDS - {"prompt", "project"}:
         raise ValueError("试音参数无效")
     short = _plain(data.get("prompt"), 60)
-    settings = _settings(dict(data, name="试音"))
+    if "reference" in data:
+        project = category(data.get("project", ""))
+        settings = _settings(dict(voice_refs.bind(db, project, data), name="试音"))
+        settings["project_id"] = db.registry.pid(project)
+    else:
+        settings = _settings(dict(data, name="试音"))
     return prepare(settings, dict(task="voice", prompt=short))
 
 
@@ -253,6 +300,8 @@ def plan(db, data):
     profile = next((r for r in profiles(db, project) if r["id"] == uid), None)
     if not profile:
         raise ValueError("所选音色版本不属于当前项目")
+    if profile.get("reference"):
+        voice_refs.resolve(db.root, profile)
     return prepare(profile, data)
 
 
@@ -263,6 +312,9 @@ def check_job(job, project_id, profiles_by_id):
         frozen = meta["profile"]
         if frozen["project_id"] != project_id or profiles_by_id.get(frozen["id"]) != frozen:
             raise ValueError("缺少任务引用的音色版本")
+        expected = models.VOICE_CLONE if frozen.get("reference") else models.SPEECH
+        if job["model"] != expected.id:
+            raise ValueError("任务模型不匹配")
         prepared = prepare(frozen, dict(meta, prompt=job["prompt"], task=job["task"]))
         if prepared["caption"] != job["caption"] or prepared["speech"] != {"split": "line", **meta}:
             raise ValueError("原文、分段或表演设置已变化")
@@ -279,6 +331,9 @@ def search_terms(item):
         [
             p["name"],
             p["speaker"],
+            p.get("reference", {}).get("label", ""),
+            item.get("voice_batch", {}).get("line_id", ""),
+            item.get("voice_batch", {}).get("name", ""),
             f"v{p['version']}",
             s["scene"],
             s["emotion"],

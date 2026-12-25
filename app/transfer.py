@@ -12,7 +12,7 @@ from graphlib import CycleError, TopologicalSorter
 from hashlib import sha256
 from pathlib import Path
 
-from . import dsp, models, speech, speech_output
+from . import dsp, models, speech, speech_output, voice_batches, voice_refs
 from .config import HOME, exclusive_workspace, outside_code, require_workspace
 from .delivery import check_packages
 from .projects import Projects
@@ -112,6 +112,8 @@ def checked_copy(src, dst, fingerprint):
 
 def verify(db):
     voice_errors, voice_exports = speech_output.verify(db)
+    batch_errors, batches, deliveries = voice_batches.verify(db)
+    voice_errors.extend(batch_errors)
     errors = (
         db.warnings[:]
         + db.production.verify()
@@ -121,11 +123,16 @@ def verify(db):
         + check_packages(db)
     )
     profiles = {}
+    refs = 0
     for project in db.registry.by_id.values():
         try:
+            refs += len(voice_refs.listing(db, project, check=True))
             profiles[db.registry.pid(project)] = {
                 row["id"]: row for row in speech.profiles(db, project)
             }
+            for actor in profiles[db.registry.pid(project)].values():
+                if actor.get("reference"):
+                    voice_refs.resolve(db.root, actor)
         except (ValueError, OSError) as exc:
             errors.append(f"项目音色异常 {project} · {exc}")
         try:
@@ -187,6 +194,9 @@ def verify(db):
         exports=len(db.history),
         voice_versions=sum(len(v) for v in profiles.values()),
         voice_exports=voice_exports,
+        voice_references=refs,
+        voice_batches=batches,
+        voice_deliveries=deliveries,
         fts5=db.index.fts,
     )
 

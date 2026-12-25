@@ -75,6 +75,60 @@ class ServiceTests(WorkspaceTest):
             self.assertEqual(r.status, status, msg=raw[:140])
             return json.loads(raw) if "json" in r.getheader("Content-Type", "") else raw
 
+    def test_offline_cast_batch_and_reference_audio(self):
+        import wave
+
+        with wave.open(str(self.wav), "wb") as w:
+            w.setparams((1, 2, 24000, 0, "NONE", ""))
+            w.writeframes(b"\x00\x1f\x00\xe1" * 48000)
+        item = self.add("合成样声", project="Demo")
+        entry = (
+            "voice",
+            "reference",
+            "--label",
+            "音色 A",
+            "--item",
+            item["id"],
+            "--project",
+            "Demo",
+            "--rights",
+            "自制测试音",
+            "请小心路滑。",
+        )
+        self.command("soundbench", *entry, ok=False)
+        ref = self.cli(*entry, "--consent")
+        path = "voices/reference/" + ref["id"] + "?project=Demo"
+        self.assertEqual(self.get(path)[:4], b"RIFF")
+        self.get(path.replace("Demo", "B"), status=400)
+        actor = self.cli(
+            "voice", "save", "--project", "Demo", "--name", "访客", "--reference", ref["id"]
+        )
+        self.assertEqual(actor["reference"]["id"], ref["id"])
+        p = self.base / "test.csv"
+        p.write_text("编号,角色,台词\nhello,访客,好久不见。", encoding="utf-8-sig")
+        args = ("voice", "batch", p.name, "--project", "Demo")
+        plan = self.cli(*args)
+        self.assertEqual(plan["rows"][0]["profile"], actor["id"])
+        self.assertFalse(plan["ready"])
+        self.assertTrue(plan["missing"])
+        self.command("soundbench", *args, "--apply", "bogus", ok=False)
+        self.assertEqual(self.cli("voice", "batches", "--project", "Demo"), [])
+        self.assertEqual(self.get("jobs"), [])
+        self.command(
+            "soundbench",
+            "voice",
+            "design",
+            "一句话。",
+            "--project",
+            "Demo",
+            "--label",
+            "甲",
+            "--style",
+            "温柔",
+            ok=False,
+        )
+        self.assertEqual(len(self.cli("voice", "list", "--project", "Demo")["references"]), 1)
+
     def test_speech_authoring_does_not_require_model_download(self):
         bank = self.cli("voice", "list", "--project", "甲")
         self.assertEqual(bank["profiles"], [])
@@ -110,7 +164,7 @@ class ServiceTests(WorkspaceTest):
 
     def test_model_manager_explicit_plans_instance_and_local_paths(self):
         report = self.cli("model", "list")
-        self.assertEqual(len(report["models"]), 5)
+        self.assertEqual(len(report["models"]), 7)
         self.assertEqual(report["jobs"], [])
         self.assertFalse(any(r["versions"] for r in report["models"]))
         plan = self.cli("model", "download", "small-sfx", "--activate")

@@ -11,6 +11,8 @@ const speakerName = (s) =>
     .split('_')
     .map((w) => w[0].toUpperCase() + w.slice(1))
     .join(' ');
+const activeVoiceModel = () => (actor?.reference ? bank?.clone : bank?.model);
+const actorTone = (p) => p.reference?.label ?? speakerName(p.speaker);
 const choices = (values) => values.map((v) => option(v, v)).join('');
 const profileFields = ['emotion', 'pace'];
 const scriptFields = [
@@ -73,7 +75,8 @@ function updateLinks(source) {
   if (actor) query.set('profile', actor.id);
   if (source) query.set('item', source);
   $('voiceModel').href =
-    '/models?' + new URLSearchParams({ ...Object.fromEntries(query), from: 'voice', model: bank.model.slug });
+    '/models?' +
+    new URLSearchParams({ ...Object.fromEntries(query), from: 'voice', model: activeVoiceModel().slug });
   $('backLibrary').href = '/?' + new URLSearchParams({ project });
   history.replaceState(null, '', '/voice?' + query);
 }
@@ -96,7 +99,9 @@ function drawType() {
   $('synthesize').querySelector('span').textContent = '生成' + names[task];
 }
 function avatar(p) {
-  const index = Object.keys(bank.speakers).indexOf(p.speaker);
+  const index = p.reference
+    ? parseInt(p.reference.id.slice(-4), 16)
+    : Object.keys(bank.speakers).indexOf(p.speaker);
   return `<span aria-hidden="true" class="avatar" data-color="${index % 6}">${p.name ? esc([...p.name][0]) : icon('mic')}</span>`;
 }
 function centerActor() {
@@ -118,10 +123,10 @@ function drawCast() {
           const chosen = p.name === actor?.name,
             show = chosen ? actor : p;
           return `<button class="actor" aria-pressed="${chosen}" data-actor="${p.id}">${avatar(show)}
-     <span class="rowLabels"><b>${esc(p.name)}</b><small>${speakerName(show.speaker)}</small></span><span class="voiceN">v${show.version}</span></button>`;
+     <span class="rowLabels"><b>${esc(p.name)}</b><small>${show.reference ? '固定 · ' : ''}${esc(actorTone(show))}</small></span><span class="voiceN">v${show.version}</span></button>`;
         })
         .join('')
-    : `<p>从预设音色开始，为角色或旁白起个名字。</p>` +
+    : `<p>可选下方预设，或为角色设计专属声线。</p>` +
       Object.entries(bank.speakers)
         .map(
           ([speaker, desc]) =>
@@ -133,12 +138,12 @@ function drawCast() {
   if (actor) {
     const chain = family(actor.name);
     $('revision').innerHTML = chain
-      .map((v, i) => option(v.id, `v${v.version} · ${speakerName(v.speaker)}${i === 0 ? ' · 最新' : ''}`))
+      .map((v, i) => option(v.id, `v${v.version} · ${actorTone(v)}${i === 0 ? ' · 最新' : ''}`))
       .join('');
     $('revision').value = actor.id;
-    $('actorStyleText').textContent = [actor.style, actor.emotion, actor.pace + '语速']
-      .filter(Boolean)
-      .join(' · ');
+    $('actorStyleText').textContent = actor.reference
+      ? ''
+      : [actor.style, actor.emotion, actor.pace + '语速'].filter(Boolean).join(' · ');
     const readings = Object.entries(actor.readings);
     $('dictionaryText').textContent = readings.length
       ? '读音词典 · ' + readings.map(([word, sound]) => word + ' → ' + sound).join('、')
@@ -156,11 +161,17 @@ function chooseActor(id, reset = true) {
   }
   drawCast();
   updateLinks();
+  renderModel();
+  displaySource();
   schedulePlan();
 }
 function renderModel() {
-  const m = bank.model;
-  $('engineLabel').textContent = m.available ? 'Qwen3-TTS · 本机就绪' : '语音模型未就绪';
+  const m = activeVoiceModel();
+  $('engineLabel').textContent = m.available
+    ? actor?.reference
+      ? 'Base · 固定声线'
+      : 'CustomVoice · 预设'
+    : '语音模型未就绪';
   $('voiceModel').classList.toggle('ready', m.available);
   $('voiceModel').title = m.name + (m.available ? ' · ' + m.revision.slice(0, 10) : '');
   problem(m.available ? '' : '语音模型未就绪。' + m.reason + '。仍可保存音色和预览分段。', !m.available);
@@ -205,7 +216,7 @@ async function loadProject(name, id, item) {
   loading = true;
   prepared = null;
   setReady();
-  $('newVoice').disabled = true;
+  $('newVoice').disabled = $('designVoice').disabled = $('batchOpen').disabled = true;
   $('voiceProject').disabled = true;
   $('newProject').disabled = true;
   let next;
@@ -217,20 +228,19 @@ async function loadProject(name, id, item) {
       $('voiceProject').disabled = false;
       $('voiceProject').value = project;
       $('newProject').disabled = false;
-      $('newVoice').disabled = !bank;
+      $('newVoice').disabled = $('designVoice').disabled = $('batchOpen').disabled = !bank;
     }
   }
   if (request !== bankRequest) return;
   bank = next;
   actor = null;
   project = name;
-  $('newVoice').disabled = false;
+  $('newVoice').disabled = $('designVoice').disabled = $('batchOpen').disabled = false;
   $('voiceProject').innerHTML = selectOptions(project);
   $('scene').innerHTML = choices(bank.scenes);
   $('filterScene').innerHTML = option('', '全部用途') + choices(bank.scenes);
   $('pace').innerHTML = choices(bank.paces);
   activateMode(task, id);
-  renderModel();
   await resetList();
   if (request !== bankRequest) return;
   if (item) await reuseTake(item);
@@ -290,6 +300,11 @@ function actorSettings() {
       throw Error('每行填写一组 原词=读法，原词不可重复。');
     readings[parts[0]] = parts[1];
   }
+  if (!$('referencePane').hidden) {
+    const reference = $('referenceSelect').value;
+    if (!reference) throw Error('请先生成或选择一条样声。');
+    return { project, reference, readings };
+  }
   return {
     speaker: $('actorSpeaker').value,
     style: $('actorStyle').value,
@@ -298,26 +313,30 @@ function actorSettings() {
     readings,
   };
 }
-function editVoice(base = null, speaker = 'uncle_fu') {
+function editVoice(base = null, speaker = 'uncle_fu', design = false) {
   const head = base && family(base.name)[0];
   const revision = head ? head.version + 1 : 1;
   modal(
     base ? '编辑音色 · ' + base.name : '新建角色音色',
     `
-   <div class="fields">
+   <div class="segments sourceTabs">
+    <button id="usePreset">预设音色</button>
+    <button id="useReference">固定声线</button>
+   </div>
     <label>角色或旁白名称<input type="text" id="actorName" maxlength="32" placeholder="例如，巡夜人" ${base ? 'readonly' : ''}></label>
-    <label>预设音色<select id="actorSpeaker">${Object.entries(bank.speakers)
+    <div id="presetPane"><label>预设音色<select id="actorSpeaker">${Object.entries(bank.speakers)
       .map(([k, d]) => option(k, speakerName(k) + ' · ' + d))
       .join('')}</select></label>
-   </div>
    <p class="hint" id="speakerInfo"></p>
    <label>角色设定<textarea rows="2" id="actorStyle" maxlength="160" placeholder="例如，沉着的守夜人，声音低厚，说话干脆"></textarea></label>
    <div class="fields">
     <label>默认情绪<input type="text" id="actorEmotion" maxlength="24" list="emotions"></label>
     <label>默认语速<select id="actorPace">${choices(bank.paces)}</select></label>
    </div>
+   </div>
+   ${referenceForm()}
    <label>读音词典 <small>每行一组 原词=读法</small><textarea rows="2" id="actorReadings" placeholder="例如，行长=航掌" spellcheck="false"></textarea></label>
-   <p class="hint">按最长词条替换实际读法，字幕保留原文。使用预设音色，无需上传参考音频。</p>
+   <p class="hint">按最长词条替换实际读法，字幕保留原文。</p>
    <label for="sampleText">试音文字 <small>只写入试听缓存</small></label>
    <div class="sampleRow"><input type="text" id="sampleText" maxlength="60"><button class="soft" id="testVoice">${icon('play')}试音</button></div>
    <div id="sampleOutput" role="status"></div>
@@ -327,9 +346,9 @@ function editVoice(base = null, speaker = 'uncle_fu') {
     test = $('testVoice');
   fill({
     actorName: base?.name,
-    actorSpeaker: base?.speaker ?? speaker,
+    actorSpeaker: base?.reference ? speaker : (base?.speaker ?? speaker),
     actorStyle: base?.style,
-    actorEmotion: base?.emotion || '平静',
+    actorEmotion: base?.reference ? '平静' : base?.emotion || '平静',
     actorPace: base?.pace || '自然',
     actorReadings: Object.entries(base?.readings || {})
       .map((pair) => pair.join('='))
@@ -349,17 +368,28 @@ function editVoice(base = null, speaker = 'uncle_fu') {
   $('actorSpeaker').onchange = label;
   label();
   if (!base) $('actorName').focus();
-  test.disabled = !bank.model.available;
-  let change = 0;
+  let change = 0,
+    testing = false,
+    saving = false;
+  const updateState = () => {
+    if (!save.isConnected) return;
+    const fixed = !$('referencePane').hidden;
+    const noVoice = fixed && !$('referenceSelect').value;
+    save.disabled = saving || noVoice;
+    test.disabled = testing || noVoice || !(fixed ? bank.clone : bank.model).available;
+  };
   body.oninput = () => {
     change++;
-    if ($('sampleOutput')) $('sampleOutput').replaceChildren();
+    $('sampleOutput').replaceChildren();
+    updateState();
   };
+  bindSource(base, design, body.oninput);
   click('testVoice', async () => {
     const data = { ...actorSettings(), prompt: $('sampleText').value },
       revision = change;
     takeAudio.pause();
-    test.disabled = true;
+    testing = true;
+    updateState();
     $('sampleOutput').textContent = '正在用本机模型试音…';
     try {
       const r = await api('voices/preview', data);
@@ -368,31 +398,47 @@ function editVoice(base = null, speaker = 'uncle_fu') {
           `<audio controls preload="metadata" aria-label="试音结果" src="${esc(r.sample)}"></audio><p class="hint">${esc(r.caption)} · ${r.duration.toFixed(2)} s</p>`;
       }
     } finally {
-      test.disabled = false;
+      testing = false;
+      updateState();
       if (test.isConnected && !$('sampleOutput').querySelector('audio')) $('sampleOutput').textContent = '';
     }
   });
   click('saveVoice', async () => {
     const data = { ...actorSettings(), name: $('actorName').value, project };
     if (head) data.previous = head.id;
-    save.disabled = true;
+    saving = true;
+    updateState();
     try {
       const saved = await api('voices/save', data);
       if (!save.isConnected || data.project !== project) return;
-      bank = await api('voices?' + new URLSearchParams({ project }));
+      const refreshed = await api('voices?' + new URLSearchParams({ project }));
+      if (data.project !== project || !save.isConnected) return;
+      bank = refreshed;
       panel.close();
       await changeActor(saved.id);
       toast('已保存 ' + saved.name + ' · v' + saved.version);
     } finally {
-      save.disabled = false;
+      saving = false;
+      updateState();
     }
   });
 }
 panel.addEventListener('close', () => {
   body.oninput = null;
-  body.querySelector('audio')?.pause();
+  body.querySelectorAll('audio').forEach((a) => a.pause());
 });
 click('newVoice', () => editVoice());
+click('designVoice', () => editVoice(null, 'uncle_fu', true));
+click('batchOpen', () => openScriptBatch());
+document.addEventListener(
+  'play',
+  (event) => {
+    if (event.target instanceof HTMLAudioElement) {
+      for (const a of document.querySelectorAll('audio')) if (a !== event.target) a.pause();
+    }
+  },
+  true
+);
 click('editVoice', () => editVoice(actor));
 
 function lineData() {
@@ -401,17 +447,18 @@ function lineData() {
     task,
     profile: actor?.id,
     prompt: $('script').value,
-    direction: $('direction').value,
+    direction: actor?.reference ? '' : $('direction').value,
     scene: narration() ? '旁白' : $('scene').value,
     split: narration() ? $('split').value : 'line',
     pause_ms: $('pauseMs').valueAsNumber,
-    pace: $('pace').value,
-    emotion: $('emotion').value.trim() || actor?.emotion,
+    pace: actor?.reference ? '自然' : $('pace').value,
+    emotion: actor?.reference ? '随样声' : $('emotion').value.trim() || actor?.emotion,
   };
   return data;
 }
 function setReady() {
-  $('synthesize').disabled = loading || submitting || !prepared || !bank?.model.available || !!following;
+  $('synthesize').disabled =
+    loading || submitting || !prepared || !activeVoiceModel()?.available || !!following;
 }
 function schedulePlan() {
   clearTimeout(planTimer);
@@ -438,7 +485,9 @@ function schedulePlan() {
       const ready = await api('voices/plan', data);
       if (request !== planRequest) return;
       const s = ready.speech;
-      $('actualDirection').textContent = '实际指令 · ' + s.instruct;
+      $('actualDirection').textContent = s.instruct
+        ? '实际指令 · ' + s.instruct
+        : '固定样声 · ' + actor.reference.label;
       $('splitHint').textContent = `${s.segments.length} 段 · ${byParagraph ? '段内连读' : '换行分段'}`;
       $('plan').innerHTML = s.segments
         .map(
@@ -463,7 +512,12 @@ click('showPlan', () => {
 });
 function resumeJobs() {
   const job = state.jobs.find(
-    (j) => j.project === project && j.task === task && busyJob(j) && j.speech?.profile.id === actor?.id
+    (j) =>
+      !j.voice_batch &&
+      j.project === project &&
+      j.task === task &&
+      busyJob(j) &&
+      j.speech?.profile.id === actor?.id
   );
   if (job && !following) follow(job);
 }
@@ -570,6 +624,7 @@ async function startVoice() {
   if (name && !state.projects.includes(name)) name = '';
   task = item?.task || (urlParams.get('task') === 'narration' ? 'narration' : 'voice');
   await loadProject(name, item?.speech.profile.id || urlParams.get('profile'), item);
+  if (urlParams.has('batch')) await openScriptBatch(urlParams.get('batch'));
 }
 initTakes();
 startVoice().catch((e) => problem(e.message + ' · 请刷新页面重试'));

@@ -23,10 +23,18 @@ def run():
         started = perf_counter()
         seed = (task["seed"] + index) % (2**32)
         details = {}
-        if task["task"] in models.SPEECH.tasks:
+        if task["task"] in (*models.SPEECH.tasks, "design"):
             from .speech_engine import render
+            from .voice_refs import resolve
 
             try:
+                actor = task["speech"]["profile"]
+                ref = resolve(HOME, actor) if "reference" in actor else None
+                if ref and task["model"] != models.VOICE_CLONE.id:
+                    raise ValueError("样声模型不匹配")
+                probe = task.get("base_probe") is True
+                if task["model"] == models.VOICE_CLONE.id and not (ref or probe):
+                    raise ValueError("缺少已核验的角色样声")
                 details["speech"] = render(
                     model,
                     task["speech"],
@@ -34,6 +42,9 @@ def run():
                     path,
                     mx.random.seed,
                     lambda index: print(f"CUE {index}", flush=True),
+                    reference=ref,
+                    design=task["task"] == "design",
+                    base_probe=probe,
                 )
             except ValueError as exc:
                 print("JOB_ERROR " + json.dumps(str(exc)), flush=True)

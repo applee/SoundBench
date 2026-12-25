@@ -244,7 +244,7 @@ async function test() {
     assert.equal(await $('#create').isDisabled(), true);
     await $('#engine').click();
     await page.waitForSelector('[data-model="medium"]');
-    assert.equal(await $('[data-model]').count(), 5);
+    assert.equal(await $('[data-model]').count(), 7);
     assert.equal(
       await $('#backStudio')
         .getAttribute('href')
@@ -322,10 +322,62 @@ async function test() {
       await page.setViewportSize({ width, height: 840 });
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'voice ' + width);
     }
+    await $('#designVoice').click();
+    assert(await $('#useReference[aria-pressed=true]').isVisible());
+    assert(await $('#recordReference').isDisabled());
+    assert(await $('#saveVoice').isDisabled());
+    await $('#fromLibrary').click();
+    assert(await $('#referenceRights').isVisible());
+    assert(await $('#recordReference').isDisabled());
+    await $('#usePreset').click();
+    assert(await $('#actorSpeaker').isVisible());
+    await $('#close').click();
+    await $('#batchOpen').click();
+    await $('#batchScript').fill(
+      '编号,角色,台词\nintro,守夜人,城长到了。\nintro,引路人,请进。\nend,远客,告辞。'
+    );
+    await $('#batchPlan').click();
+    await page.waitForFunction(() => document.querySelector('#batchCheck').innerText.includes('重复编号'));
+    assert.match(await $('#batchCheck').innerText(), /找不到该角色/);
+    assert(await $('#batchStart').isDisabled());
+    await $('#batchScript').fill('编号\t角色\t版本\t台词\nintro\t守夜人\t1\t城长到了。');
+    await $('#batchPlan').click();
+    await $('#batchCheck .batchRow').waitFor();
+    assert.match(await $('#batchCheck').innerText(), /守夜人.*v1/);
+    assert(await $('#batchStart').isDisabled());
+    for (const width of [320, 390, 768, 1440]) {
+      await page.setViewportSize({ width, height: 840 });
+      assert(
+        await $('#modal').evaluate((node) => node.scrollWidth <= node.clientWidth + 1),
+        'voice batch ' + width
+      );
+    }
+    await $('#batchHistory').click();
+    await $('#batchEmpty').waitFor();
+    await $('#close').click();
     await $('#voiceModel').click();
     await page.waitForSelector('[data-model="qwen3-tts-customvoice"][aria-pressed=true]');
     assert.match(await $('#modelDetails').textContent(), /中文角色配音/);
     assert.doesNotMatch(await $('#modelDetails').textContent(), /Stability|Gemma/);
+    for (const slug of ['voicedesign', 'base']) {
+      await $('[data-model="qwen3-tts-' + slug + '"]').click();
+      await $('[data-model="qwen3-tts-' + slug + '"][aria-pressed=true]').waitFor();
+      assert.doesNotMatch(await $('#modelDetails').textContent(), /Stability|Gemma/);
+      assert(await $('#modelDetails [data-action="voice"]').isVisible());
+      for (const width of [1051, 1180, 1366, 1440]) {
+        await page.setViewportSize({ width, height: 840 });
+        const clear = await page.evaluate(() => {
+          const art = document.querySelector('.modelArt').getBoundingClientRect();
+          return [...document.querySelectorAll('.modelLead > *, .modelIntro > p, .specs span')].every(
+            (el) => {
+              const box = el.getBoundingClientRect();
+              return !art.width || box.top >= art.bottom || box.right <= art.left;
+            }
+          );
+        });
+        assert(clear, slug + ' intro overlaps the decorative waveform at ' + width);
+      }
+    }
     await $('#backStudio').click();
     await $('#newVoice:enabled').waitFor();
     assert.equal(await $('#voiceProject').inputValue(), '舞台');
@@ -335,7 +387,7 @@ async function test() {
     assert(requests.every((u) => u.startsWith(url) || u.startsWith('blob:') || u.startsWith('data:')));
     assert.deepEqual(errors, []);
     console.log(
-      'Browser tests passed. Independent projects, search, lineage, events, A/B, mix versions, video notes, packages, music cues, offline picker, model plans, offline validation, voice versions and script planning, storage, WAV import and mobile layout.'
+      'Browser tests passed. Independent projects, search, lineage, events, A/B, mix versions, video notes, packages, music cues, offline picker, model plans, offline validation, voice versions, reference settings, dialogue batches and script planning, storage, WAV import and mobile layout.'
     );
   } catch (e) {
     console.error('Browser fixture for diagnosis', root);

@@ -1,4 +1,4 @@
-"""Non-streaming CustomVoice adapter. Publish a take only after every cue has decoded."""
+"""Non-streaming Qwen3-TTS adapters. Publish a take only after every cue has decoded."""
 
 import wave
 
@@ -10,8 +10,8 @@ from .speech import RATE
 SAMPLING = dict(temperature=0.75, top_p=0.92, top_k=50, repetition_penalty=1.05)
 
 
-def _decode(model, options):
-    outputs = iter(model.generate_custom_voice(**options))
+def _decode(generate, options):
+    outputs = iter(generate(**options))
     result = next(outputs, None)
     if result is None or next(outputs, None) is not None:
         raise ValueError("没有收到完整的单段语音")
@@ -25,9 +25,44 @@ def _decode(model, options):
     return audio, int(result.token_count)
 
 
-def render(model, recipe, seed, path, set_seed, progress=None):
+def render(
+    model,
+    recipe,
+    seed,
+    path,
+    set_seed,
+    progress=None,
+    *,
+    reference=None,
+    design=False,
+    base_probe=False,
+):
     narration = recipe["scene"] == "旁白"
     sampling = dict(SAMPLING, temperature=0.58) if narration else SAMPLING
+    if reference or base_probe:
+        generate = model.generate
+        options_base = dict(lang_code=recipe["language"])
+        if reference:
+            if hasattr(model, "speech_tokenizer") and (
+                not getattr(model.speech_tokenizer, "has_encoder", False)
+                or getattr(model, "speaker_encoder", None) is None
+            ):
+                raise ValueError("当前模型缺少克隆所需的编码器")
+            options_base.update(ref_audio=str(reference[0]), ref_text=reference[1])
+        sampling = dict(SAMPLING, temperature=0.58, repetition_penalty=1.5)
+    elif design:
+        generate = model.generate_voice_design
+        options_base = dict(language=recipe["language"], instruct=recipe["instruct"])
+        sampling = dict(SAMPLING, temperature=0.72)
+    else:
+        if recipe["profile"].get("reference"):
+            raise ValueError("样声未绑定")
+        generate = model.generate_custom_voice
+        options_base = dict(
+            language=recipe["language"],
+            speaker=recipe["profile"]["speaker"],
+            instruct=recipe["instruct"],
+        )
     chunks = []
     cues = []
     frame = 0
@@ -44,15 +79,13 @@ def render(model, recipe, seed, path, set_seed, progress=None):
         set_seed(line_seed)
         options = dict(
             sampling,
-            speaker=recipe["profile"]["speaker"],
-            language=recipe["language"],
-            instruct=recipe["instruct"],
+            **options_base,
             text=line["spoken"],
             max_tokens=min(700, 96 + 8 * len(line["spoken"])),
             stream=False,
         )
         try:
-            samples, tokens = _decode(model, options)
+            samples, tokens = _decode(generate, options)
         except (RuntimeError, ValueError, TypeError, AttributeError, IndexError) as exc:
             raise ValueError(f"第 {index + 1} 段生成失败 · {exc}") from exc
         if frame + len(samples) > MAX_SECONDS * RATE:

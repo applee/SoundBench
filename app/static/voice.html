@@ -9,6 +9,9 @@
     <link rel="stylesheet" href="/style.css" />
     <link rel="stylesheet" href="/voice.css" />
     <script defer src="/core.js"></script>
+    <link rel="stylesheet" href="/voice_tools.css" />
+    <script defer src="/voice_sources.js"></script>
+    <script defer src="/voice_batch.js"></script>
     <script defer src="/voice_takes.js"></script>
     <script defer src="/voice.js"></script>
   </head>
@@ -16,11 +19,12 @@
     <header>
       <div class="voiceWrap voiceBar">
         <a class="brand" href="/"
-          ><img src="/icon.svg" width="34" height="34" alt="" />SoundBench <small>v0.5</small></a
+          ><img src="/icon.svg" width="34" height="34" alt="" />SoundBench <small>v0.6</small></a
         >
         <span class="divider"></span>
         <h1>配音台</h1>
         <div class="spacer"></div>
+        <button id="batchOpen" class="soft" disabled><i data-i="layers"></i>批量台词</button>
         <a id="voiceModel" class="voiceLink" href="/models?model=qwen3-tts-customvoice"
           ><i data-i="chip"></i><span id="engineLabel">语音模型</span></a
         >
@@ -42,6 +46,9 @@
             <h2>角色音色 <span id="actorCount" class="badge">0</span></h2>
             <button id="newVoice" class="soft small" disabled><i data-i="plus"></i>新建音色</button>
           </div>
+          <button id="designVoice" class="designEntry" disabled>
+            <i data-i="magic"></i>设计或克隆声线<i data-i="right"></i>
+          </button>
           <div id="actorList" aria-label="角色音色列表"></div>
           <div class="voiceVersions" id="versions" hidden>
             <div class="vLine">
@@ -49,6 +56,7 @@
               <button id="editVoice" class="plain small"><i data-i="edit"></i>编辑音色</button>
             </div>
             <select id="revision"></select>
+            <div id="pinnedVoice" hidden></div>
             <p id="actorStyleText"></p>
             <p id="dictionaryText"></p>
           </div>
@@ -89,6 +97,9 @@
             /></label>
           </div>
           <div class="vFields timing">
+            <div id="referenceTiming" hidden>
+              <b>沿用样声的语气和节奏</b><span>可用标点调整停连，或切换样声版本。</span>
+            </div>
             <label
               >情绪<input id="emotion" type="text" maxlength="24" list="emotions" placeholder="平静"
             /></label>
@@ -115,7 +126,7 @@
               /></label>
             </div>
             <p id="actualDirection"></p>
-            <p>语速和情绪通过指令引导，实际读法、时长和表演效果请以试听为准。</p>
+            <p id="presetTip">语速和情绪通过指令引导，实际读法、时长和表演效果请以试听为准。</p>
           </details>
           <div class="recordRow">
             <select id="copies" aria-label="候选数量">
