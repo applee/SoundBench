@@ -3,12 +3,16 @@
 const params = new URLSearchParams(location.search);
 const back = new URLSearchParams();
 for (const k of ['create', 'project', 'item']) if (params.has(k)) back.set(k, params.get(k));
-$('backStudio').href = '/' + (back.size ? '?' + back : '');
+const fromVoice = params.get('from') === 'voice';
+for (const key of ['task', 'profile']) if (fromVoice && params.has(key)) back.set(key, params.get(key));
+$('backStudio').href = (fromVoice ? '/voice' : '/') + (back.size ? '?' + back : '');
+if (fromVoice) $('backStudio').lastChild.textContent = '返回配音台';
 const command = (action, opts = {}) => api('model-manager', { action, ...opts });
 const traits = {
   medium: ['Medium', '音效与音乐', 'wave'],
   'small-sfx': ['Small SFX', '游戏音效', 'magic'],
   'small-music': ['Small Music', '背景音乐', 'music'],
+  'qwen3-tts-customvoice': ['Qwen3-TTS', '配音与旁白', 'mic'],
   translation: ['OPUS-MT', '中文提示词', 'languages'],
 };
 const phases = {
@@ -143,6 +147,7 @@ function drawDetail() {
   const versions = [...m.versions].sort((a, b) => Number(b.active) - Number(a.active));
   const newer = m.latest && m.latest.revision !== (active?.revision || m.revision);
   const downloading = issue ? '修复文件' : '手动下载';
+  const voice = m.tasks.includes('voice');
   const test = m.slug === 'translation' ? '测试翻译' : '生成试音';
   const link = m.slug === 'translation' ? '原始模型' : '模型来源';
   const pending = catalogue.jobs.find((j) => j.model === m.slug && !finished(j));
@@ -157,6 +162,7 @@ function drawDetail() {
    <div class="modelActions">
     ${available ? `<button class="primary" id="probeModel" data-action="test" ${catalogue.testing ? 'disabled' : ''}>${icon(m.slug === 'translation' ? 'languages' : 'play')}${catalogue.testing ? '测试中…' : test}</button>` : ''}
     <button class="${available ? 'soft' : 'primary'}" id="downloadModel" data-action="download" ${locked}>${icon('export')}${downloading}</button>
+    ${voice ? `<button class="soft" data-action="voice">${icon('mic')}配音台</button>` : ''}
     <button class="soft" id="offlineModel" data-action="offline" ${locked}>${icon('folder')}离线安装</button>
     <button class="quiet" id="checkUpdate" data-action="check" title="联网读取公开仓库的最新修订">${icon('loop')}检查更新</button>
    </div>
@@ -171,8 +177,8 @@ function drawDetail() {
  <div class="modelBlock">
   <h3>来源与许可</h3>
   <div class="pinned">${external(m.source, m.repo)} <span class="subtle">内置修订 <code title="${esc(m.revision)}">${shortRev(m.revision)}</code></span></div>
-  <p class="compactText">${esc(m.terms)}。${external(m.terms_url, link)} ${m.slug !== 'translation' ? external('https://ai.google.dev/gemma/terms', 'Gemma 条款') : external('https://creativecommons.org/licenses/by/4.0/', 'CC BY 4.0')}</p>
-  <p class="compactText">${m.slug === 'translation' ? '转换版本来自 hoahoang62729。' : 'Powered by Stability AI。'}使用和分发前请分别核对模型、依赖和输出的许可。</p>
+  <p class="compactText">${esc(m.terms)}。${external(m.terms_url, link)} ${voice ? '' : m.slug !== 'translation' ? external('https://ai.google.dev/gemma/terms', 'Gemma 条款') : external('https://creativecommons.org/licenses/by/4.0/', 'CC BY 4.0')}</p>
+  <p class="compactText">${voice ? 'MLX 转换版本来自 mlx-community。' : m.slug === 'translation' ? '转换版本来自 hoahoang62729。' : 'Powered by Stability AI。'}使用和分发前请分别核对模型、依赖和输出的许可。</p>
  </div>`;
 }
 
@@ -298,7 +304,7 @@ async function testModel(m, slot) {
    translation
      ? `<p>${esc(result.prompt)}</p>`
      : `<audio controls preload="metadata" src="${esc(result.sample)}"></audio>
- <p>${result.duration.toFixed(1)} 秒　·　${result.sample_rate / 1000} kHz　·　双声道　·　${result.peak_db.toFixed(1)} dBFS</p>`
+ <p>${result.duration.toFixed(1)} 秒　·　${result.sample_rate / 1000} kHz　·　${result.channels === 1 ? '单声道' : '双声道'}　·　${result.peak_db.toFixed(1)} dBFS</p>`
  }
  <p>${esc(result.caption)}</p><p class="compact">仅供运行测试，不写入素材库。</p>`
   );
@@ -311,6 +317,12 @@ $('modelDetails').onclick = safe(async (e) => {
     model = m.slug,
     action = b.dataset.action;
   const slot = b.closest('[data-slot]')?.dataset.slot || currentVersion(m)?.slot;
+  if (action === 'voice') {
+    location.href = fromVoice
+      ? $('backStudio').href
+      : '/voice?' + new URLSearchParams({ project: params.get('project') || '' });
+    return;
+  }
   if (action === 'offline') return offline(m);
   if (action === 'download' || action === 'update')
     return working(b, '正在核对本机文件…', () =>

@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 
 from . import dsp, models, prompts
-from .model_catalog import AUX, builtin
+from .model_catalog import AUX, TTS, builtin
 from .model_library import Library
 from .model_store import local_directory
 from .model_transfers import Transfers
@@ -103,7 +103,12 @@ class Manager:
             raise ValueError("试听缓存不存在，请重新测试")
         return path
 
-    def probe(self, slug, slot):
+    def voice_preview(self, data):
+        from .speech import preview
+
+        return self.probe(TTS, self.library.store.selected(TTS), sample=preview(data))
+
+    def probe(self, slug, slot, *, sample=None):
         with self.db.lock:
             if (
                 self.runner.closing
@@ -119,12 +124,12 @@ class Manager:
                 path = self.library.store.path(slug, slot)
                 phrase = "清晨，微风吹动湖边的树叶。"
                 return dict(info, prompt=phrase, caption=prompts._infer([phrase], path)[0])
-            return dict(info, **self._audio(slug, slot))
+            return dict(info, **self._audio(slug, slot, sample))
         finally:
             with self.db.lock:
                 self.runner.probing = False
 
-    def _audio(self, slug, slot):
+    def _audio(self, slug, slot, sample=None):
         info = models.inspect(slug, slot=slot)
         if not info["available"]:
             raise ValueError(info["reason"])
@@ -144,6 +149,16 @@ class Manager:
             if music
             else "A single bright bronze bell chimes, clear attack, soft natural ringing decay, isolated sound effect",
         )
+        if slug == TTS:
+            from .speech import prepare
+
+            profile = dict(
+                speaker="uncle_fu", pace="自然", style="咬字清晰", readings={}, emotion="平静"
+            )
+            task.update(
+                sample
+                or prepare(profile, dict(task="narration", prompt="夜幕降临，远处亮起了第一盏灯。"))
+            )
         cache = directory(directory(self.db.runtime, "cache"), "model-tests")
         with tempfile.TemporaryDirectory(dir=cache) as tmp:
             runtime = directory(Path(tmp), "runtime")
@@ -172,7 +187,8 @@ class Manager:
                 raise ValueError("试音未完成，请检查模型、MLX 依赖及可用内存")
             stats = dsp.analyze(wav)
             stats.pop("peaks")
-            if stats["peak_db"] <= -110 or stats["sample_rate"] != 44100 or stats["channels"] != 2:
+            expected = (24000, 1) if slug == TTS else (44100, 2)
+            if stats["peak_db"] <= -110 or (stats["sample_rate"], stats["channels"]) != expected:
                 raise ValueError("测试输出为静音或音频格式异常")
             wav.rename(safe_path(cache, task["id"] + ".wav"))
             return dict(

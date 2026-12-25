@@ -11,15 +11,19 @@ from hashlib import sha256
 from itertools import pairwise
 
 from .records import directory, key, numeric, safe_path, text
+from .speech import search_terms
 
-VERSION = 6
+VERSION = 7
 HAN = re.compile(r"[\u3400-\u9fff\uf900-\ufaff]")
 DDL = """
 CREATE TABLE assets (
     id TEXT PRIMARY KEY, created TEXT NOT NULL, kind TEXT NOT NULL, type TEXT NOT NULL,
     favorite INTEGER NOT NULL, seed INTEGER, batch TEXT, sha256 TEXT, signature TEXT NOT NULL,
-    prompt_id TEXT, model TEXT, revision TEXT, weights_sha256 TEXT
+    prompt_id TEXT, model TEXT, revision TEXT, weights_sha256 TEXT,
+    actor TEXT, scene TEXT, profile TEXT
 );
+CREATE INDEX by_actor ON assets(actor,scene);
+CREATE INDEX by_profile ON assets(profile);
 CREATE INDEX by_model ON assets(model);
 CREATE INDEX by_revision ON assets(revision);
 CREATE INDEX by_weights ON assets(weights_sha256);
@@ -107,8 +111,10 @@ class Catalog:
     @staticmethod
     def _insert(db, item, views, fingerprint, fts):
         asset = item["id"]
+        speech = item.get("speech", {})
+        profile = speech.get("profile", {})
         db.execute(
-            "INSERT INTO assets VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO assets VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 asset,
                 item["created"],
@@ -123,6 +129,9 @@ class Catalog:
                 item.get("model"),
                 item.get("revision"),
                 item.get("weights_sha256"),
+                norm(profile.get("name")) or None,
+                speech.get("scene"),
+                profile.get("id"),
             ),
         )
         db.executemany("INSERT INTO links VALUES(?,?)", ((p, asset) for p in item["parents"]))
@@ -140,6 +149,7 @@ class Catalog:
                 project,
                 item.get("model"),
                 item.get("task"),
+                search_terms(item),
                 *(str(v) for v in item.get("music", {}).values()),
                 prompts,
                 tags,
@@ -267,6 +277,9 @@ class Catalog:
         collection="",
         kind="",
         usage="",
+        character="",
+        scene="",
+        profile="",
         model="",
         favorite=False,
         limit=50,
@@ -287,6 +300,9 @@ class Catalog:
             ("d.collection", collection or None),
             ("a.kind", kind or None),
             ("a.type", usage or None),
+            ("a.actor", norm(text(character, 32)) if character else None),
+            ("a.scene", scene or None),
+            ("a.profile", profile or None),
             ("a.model", model or None),
         ):
             if value is not None:

@@ -1,0 +1,729 @@
+.voicePage {
+  --space: clamp(16px, 1.6vw, 26px);
+  --label: #c6cad2;
+  --sub: #a5acb7;
+}
+.voiceWrap {
+  width: min(1580px, 100%);
+  margin: auto;
+  padding-inline: clamp(16px, 2.6vw, 44px);
+}
+.voiceBar,
+.voiceLink,
+.vLine,
+.recordRow,
+.historySearch,
+.sampleRow,
+.cue,
+.takeControl,
+.voiceActions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.voiceBar {
+  min-height: 66px;
+  gap: 16px;
+}
+.voiceBar a {
+  text-decoration: none;
+  color: var(--fg);
+}
+.voiceBar .brand {
+  font-size: 21px;
+}
+.voiceBar h1 {
+  font-size: 16px;
+}
+.voiceBar .voiceLink {
+  font-size: 13px;
+  gap: 7px;
+  color: var(--label);
+  padding: 6px 9px;
+  border-radius: 7px;
+}
+.voiceBar .voiceLink:hover {
+  background: var(--raised);
+  color: var(--hot);
+}
+#voiceModel {
+  background: var(--raised);
+  font-size: 12px;
+}
+#voiceModel.ready svg {
+  color: #80d4b7;
+}
+#voiceProblem,
+#scriptIssue {
+  border: 1px solid #79503b;
+  border-radius: 8px;
+  background: #342721;
+  color: #ffbf9f;
+  padding: 11px 15px;
+  font-size: 13px;
+  margin-top: 16px;
+  overflow-wrap: anywhere;
+}
+#voiceProblem a {
+  margin-left: 10px;
+}
+.voiceGrid {
+  display: grid;
+  grid-template-columns: minmax(252px, 0.77fr) minmax(398px, 1.37fr) minmax(328px, 1.1fr);
+  gap: clamp(14px, 1.35vw, 22px);
+  margin-block: 24px;
+  align-items: start;
+}
+.voiceCard {
+  border: 1px solid var(--edge);
+  border-radius: 15px;
+  padding: var(--space);
+  background: var(--panel);
+  min-width: 0;
+  box-shadow: 0 3px 10px #0000000c;
+}
+.vLine {
+  justify-content: space-between;
+}
+.voicePage h2 {
+  font-size: 16px;
+}
+.voicePage h3 {
+  font-size: 14px;
+  font-weight: 550;
+  margin: 0;
+}
+.voicePage .small {
+  font-size: 12px;
+  gap: 5px;
+  color: var(--label);
+  min-height: 28px;
+}
+.voicePage .soft.small {
+  padding: 0 9px;
+  min-height: 31px;
+}
+.voicePage .plain.small:hover {
+  color: var(--hot);
+}
+.voicePage label {
+  font-size: 13px;
+  color: var(--label);
+}
+.voiceCard p,
+.voiceCard small,
+.voiceN,
+.segmentRow,
+.smallRemark,
+.voicePage details {
+  color: var(--sub);
+  font-size: 12px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.voiceN {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.voicePage small {
+  font-weight: 400;
+}
+.voicePage select {
+  color: var(--fg);
+  text-overflow: ellipsis;
+}
+.voicePage input,
+.voicePage textarea {
+  color: var(--fg);
+}
+.voiceCard label > input,
+.voiceCard label > select,
+.castTop select,
+.voiceVersions select {
+  display: block;
+  margin-top: 7px;
+  width: 100%;
+}
+.castTop {
+  padding-bottom: 19px;
+  margin-bottom: 18px;
+  border-bottom: 1px solid var(--edge);
+}
+#actorList {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  margin-top: 13px;
+  max-height: min(52vh, 540px);
+  overflow: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+#actorList .actor {
+  width: 100%;
+  text-align: left;
+  justify-content: start;
+  padding: 10px;
+  gap: 11px;
+  min-width: 0;
+  white-space: normal;
+  border-radius: 10px;
+}
+.actor[aria-pressed='true'] {
+  background: #362922;
+  color: #ffc59b;
+  border-color: #684636;
+}
+.actor[aria-pressed='true'] .voiceN {
+  color: #ffb48d;
+}
+.avatar {
+  height: 36px;
+  width: 36px;
+  border-radius: 50%;
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--ink, #ffab77);
+  background: color-mix(in srgb, var(--ink, #ffab77) 13%, #191b20);
+  font-size: 16px;
+  font-weight: 600;
+}
+.avatar svg {
+  width: 17px;
+}
+[data-color='1'] {
+  --ink: #82d6c7;
+}
+[data-color='2'] {
+  --ink: #cea6f3;
+}
+[data-color='3'] {
+  --ink: #95beff;
+}
+[data-color='4'] {
+  --ink: #f3b1b3;
+}
+[data-color='5'] {
+  --ink: #d6cd88;
+}
+.rowLabels {
+  min-width: 0;
+  flex: 1;
+  text-align: left;
+}
+.rowLabels > * {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rowLabels b {
+  font-weight: 550;
+  font-size: 14px;
+}
+.rowLabels small {
+  font-size: 12px;
+  margin-top: 2px;
+}
+.voiceVersions {
+  border-top: 1px solid var(--edge);
+  margin-top: 17px;
+  padding-top: 14px;
+}
+.voiceVersions p {
+  margin-top: 9px;
+}
+#speechType {
+  background: #121316;
+  padding: 4px;
+  border-radius: 10px;
+  gap: 4px;
+}
+#speechType button {
+  min-height: 37px;
+  background: transparent;
+  font-size: 14px;
+  font-weight: 550;
+  color: var(--sub);
+  border-color: transparent;
+}
+#speechType button:hover {
+  color: var(--fg);
+}
+#speechType button.chosen {
+  color: #ffb188;
+  background: #392921;
+  border-color: #684432;
+}
+#speechType svg {
+  width: 16px;
+}
+.scriptHeader {
+  margin: 22px 0 9px;
+}
+#scriptLabel {
+  font-size: 15px;
+  color: var(--fg);
+  font-weight: 550;
+}
+#script {
+  font-size: 17px;
+  line-height: 1.85;
+  min-height: 152px;
+  resize: vertical;
+  padding: 13px 16px;
+}
+#script::placeholder {
+  font-size: 15px;
+  line-height: 1.8;
+}
+.segmentRow {
+  gap: 6px;
+  padding-top: 4px;
+}
+#showPlan[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+#plan,
+.cueList {
+  padding: 3px 11px;
+  max-height: 230px;
+  overflow: auto;
+  scrollbar-width: thin;
+  background: #131518;
+  border-radius: 8px;
+  overscroll-behavior: contain;
+}
+#plan .cue + .cue,
+.cueList .cue + .cue {
+  border-top: 1px solid #292c31;
+}
+.cue {
+  width: 100%;
+  white-space: normal;
+  text-align: left;
+  padding: 9px 0;
+  line-height: 1.65;
+  font-size: 13px;
+  justify-content: flex-start;
+  border-radius: 0;
+  align-items: baseline;
+}
+.cue span:not(.voiceN) {
+  flex: 1;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.cue small {
+  display: block;
+  color: #ffa978;
+}
+.cue svg {
+  width: 13px;
+  height: 13px;
+  align-self: center;
+}
+.cue.playing,
+.cue.playing .voiceN {
+  color: var(--hot);
+}
+.vFields {
+  display: grid;
+  grid-template-columns: minmax(110px, 0.75fr) minmax(0, 1.5fr);
+  gap: 12px;
+  margin-top: 16px;
+}
+.vFields.timing {
+  grid-template-columns: 1fr 1fr 1fr;
+}
+.vFields > * {
+  min-width: 0;
+}
+.vField {
+  display: block;
+  margin-top: 16px;
+}
+.voicePage details {
+  margin-top: 15px;
+}
+.voicePage summary {
+  cursor: pointer;
+  color: var(--label);
+  padding: 4px 0;
+}
+.voicePage summary span {
+  color: var(--mute);
+  margin-left: 6px;
+}
+.voicePage details p {
+  margin-top: 8px;
+}
+.recordRow {
+  margin-top: 16px;
+  border-top: 1px solid var(--edge);
+  padding-top: 20px;
+}
+#copies {
+  width: 112px;
+  height: 45px;
+}
+#synthesize {
+  min-height: 45px;
+  flex: 1;
+  font-size: 15px;
+}
+.smallRemark {
+  text-align: center;
+  margin-top: 9px;
+}
+#progressBox {
+  margin-top: 14px;
+  background: var(--input);
+  padding: 12px;
+  border-radius: 9px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+#progressBox .vLine + .vLine {
+  margin-top: 8px;
+}
+#progressBox span {
+  min-width: 0;
+}
+#progressBox progress {
+  width: 100%;
+  height: 4px;
+  accent-color: var(--accent);
+}
+.takeEmpty {
+  text-align: center;
+  padding: 44px 12px;
+  background: #141619;
+  margin-top: 19px;
+  border-radius: 11px;
+}
+.takeEmpty > svg {
+  width: 32px;
+  height: 32px;
+  color: #8c929e;
+  margin-bottom: 16px;
+}
+.takeEmpty h3 {
+  margin-bottom: 6px;
+}
+#takePanel {
+  margin-top: 17px;
+}
+#takePanel .takeName {
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+  font-size: 15px;
+}
+#takePanel p {
+  margin-top: 5px;
+}
+.takeControl {
+  margin-block: 17px;
+  gap: 14px;
+}
+#listenToggle {
+  border-radius: 50%;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  flex: none;
+}
+#listenToggle svg {
+  fill: currentColor;
+  width: 18px;
+  height: 18px;
+}
+.takeRail {
+  flex: 1;
+  min-width: 0;
+}
+.listenWave {
+  position: relative;
+  height: 62px;
+  width: 100%;
+  margin-bottom: 5px;
+}
+.listenWave svg {
+  width: 100%;
+  height: 100%;
+  stroke-width: 2.3;
+  stroke: #929baa;
+  stroke-linecap: round;
+}
+.listenWave .played {
+  position: absolute;
+  inset: 0;
+  stroke: #ff9a63;
+  clip-path: inset(0 100% 0 0);
+}
+.listenWave #seek {
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  inset: 0;
+  cursor: pointer;
+  opacity: 0;
+  margin: 0;
+}
+.listenWave:focus-within {
+  outline: 1px solid var(--hot);
+  outline-offset: 3px;
+}
+#takeText {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  font-size: 15px;
+  line-height: 1.9;
+  margin: 4px 0 16px;
+}
+.voiceActions {
+  flex-wrap: wrap;
+  margin-top: 15px;
+}
+.voiceActions a {
+  font-size: 13px;
+  color: var(--label);
+  text-decoration: none;
+}
+.voiceActions a:hover {
+  color: var(--hot);
+}
+.voiceActions .soft {
+  font-size: 13px;
+  gap: 5px;
+  padding-inline: 10px;
+}
+.voiceActions svg {
+  width: 15px;
+}
+#lineHistory {
+  border-top: 1px solid var(--edge);
+  margin-top: 20px;
+  padding-top: 17px;
+}
+#historyFilter {
+  width: 107px;
+  height: 32px;
+  padding-block: 3px;
+  background-color: transparent;
+  border-color: transparent;
+  color: var(--sub);
+  font-size: 12px;
+}
+.historySearch {
+  margin: 12px 0 8px;
+  gap: 7px;
+}
+.voicePage .historySearch > * {
+  height: 35px;
+  font-size: 12px;
+}
+#filterScene {
+  width: 101px;
+  flex: none;
+  padding-left: 8px;
+}
+#takeHeading {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#historyFilter {
+  flex-shrink: 0;
+}
+#takes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3px;
+}
+#takes button {
+  justify-content: flex-start;
+  padding: 9px;
+  gap: 9px;
+  width: 100%;
+  min-width: 0;
+}
+#takes button[aria-pressed='true'] {
+  color: #ffad7b;
+  background: #322820;
+}
+#takes button .rowLabels b {
+  font-size: 13px;
+}
+#takes button .rowLabels small {
+  font-size: 11px;
+}
+#takes button > svg {
+  width: 16px;
+}
+#takes .noTakes {
+  padding: 22px 0;
+  text-align: center;
+}
+#pages {
+  margin-top: 12px;
+}
+.voicePage dialog {
+  width: 540px;
+}
+.voicePage dialog textarea {
+  margin-top: 6px;
+}
+.voicePage dialog .sampleRow input {
+  flex: 1;
+}
+.sampleRow {
+  margin-top: 7px;
+}
+#sampleOutput audio {
+  max-width: 100%;
+  width: 100%;
+  height: 38px;
+  margin-top: 10px;
+}
+.voicePage #body .fields {
+  gap: 12px;
+}
+.voicePage #body .hint {
+  font-size: 12px;
+}
+@media (max-width: 1100px) {
+  .voiceGrid {
+    grid-template-columns: minmax(238px, 0.73fr) minmax(0, 1.4fr);
+  }
+  .listens {
+    grid-column: 1/-1;
+  }
+  .takeRail {
+    max-width: 690px;
+  }
+}
+@media (max-width: 710px) {
+  .voiceWrap {
+    padding-inline: 14px;
+  }
+  .voiceGrid {
+    grid-template-columns: minmax(0, 1fr);
+    margin-block: 14px;
+  }
+  .voiceBar {
+    gap: 7px;
+    min-height: 57px;
+  }
+  .voiceBar .brand {
+    font-size: 16px;
+    gap: 5px;
+  }
+  .voiceBar .brand img {
+    width: 26px;
+    height: 26px;
+  }
+  .voiceBar h1,
+  .voiceBar .divider,
+  .voiceBar .brand small {
+    display: none;
+  }
+  .voiceBar .voiceLink {
+    padding: 6px 4px;
+    font-size: 12px;
+    gap: 3px;
+  }
+  #voiceModel span {
+    font-size: 0;
+  }
+  #voiceModel span:after {
+    content: '模型';
+    font-size: 12px;
+  }
+  #actorList {
+    display: flex;
+    gap: 6px;
+    margin-top: 8px;
+    max-height: none;
+  }
+  #actorList .actor {
+    width: auto;
+    flex: 0 0 auto;
+    max-width: 196px;
+    padding: 7px 10px;
+    gap: 7px;
+  }
+  #actorList .avatar {
+    width: 30px;
+    height: 30px;
+    font-size: 13px;
+  }
+  #actorList > p {
+    display: none;
+  }
+  .castTop {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding-bottom: 13px;
+    margin-bottom: 13px;
+  }
+  .castTop .vLine {
+    flex: none;
+  }
+  .castTop select {
+    margin: 0;
+    height: 35px;
+    padding-block: 4px;
+  }
+  .voiceVersions {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 10px;
+    margin-top: 12px;
+    padding-top: 12px;
+  }
+  .voiceVersions select {
+    margin: 0;
+    height: 34px;
+    padding-block: 4px;
+  }
+  .voiceVersions p {
+    display: none;
+  }
+  .scriptHeader {
+    margin-top: 16px;
+  }
+  #script {
+    font-size: 16px;
+    line-height: 1.75;
+  }
+  .vFields {
+    gap: 8px;
+  }
+  .vFields.timing {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.02fr);
+  }
+  .voiceCard label > select {
+    padding-left: 7px;
+    background-position: right 6px center;
+    padding-right: 21px;
+  }
+  .voiceCard label input {
+    padding-inline: 8px;
+  }
+  .voicePage dialog {
+    padding: 17px;
+  }
+  .voicePage #body .fields {
+    flex-wrap: wrap;
+  }
+  .voicePage #body .fields label {
+    flex-basis: 120px;
+    margin-bottom: 0;
+  }
+}

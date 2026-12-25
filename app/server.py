@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import dsp, models
+from . import dsp, models, speech, speech_output
 from .config import HOME, HOST, PORT, RELEASE, exclusive_workspace, instance, model_info
 from .jobs import Runner, translate_prompt
 from .model_manager import Manager
@@ -23,6 +23,10 @@ from .store import Studio
 ADDRESS = ("127.0.0.1", PORT)
 FILES = {
     "/": ("index.html", "text/html"),
+    "/voice": ("voice.html", "text/html"),
+    "/voice_takes.js": ("voice_takes.js", "text/javascript"),
+    "/voice.js": ("voice.js", "text/javascript"),
+    "/voice.css": ("voice.css", "text/css"),
     "/models": ("models.html", "text/html"),
     "/models.css": ("models.css", "text/css"),
     "/models.js": ("models.js", "text/javascript"),
@@ -152,6 +156,8 @@ class Handler(BaseHTTPRequestHandler):
             if route.startswith("/api/model-manager/jobs/"):
                 uid = ident(route.removeprefix("/api/model-manager/jobs/"))
                 return self.send_data(self.server.manager.transfers.get(uid))
+            if route == "/api/voices":
+                return self.send_data(speech.bank(db, arg("project")))
             if route == "/api/models":
                 return self.send_data(models.inventory(db, arg("project"), verify=arg("verify") == "1"))
             if route == "/api/items":
@@ -162,6 +168,9 @@ class Handler(BaseHTTPRequestHandler):
                     "collection",
                     "kind",
                     "usage",
+                    "character",
+                    "scene",
+                    "profile",
                     "model",
                     "clip",
                     "order",
@@ -176,7 +185,7 @@ class Handler(BaseHTTPRequestHandler):
                     if name in query:
                         values[name] = cast(arg(name))
                 values["favorite"] = arg("favorite") in ("1", "true")
-                if values.get("model") in tuple(m.slug for m in models.REGISTRY):
+                if values.get("model") in tuple(m.slug for m in (*models.REGISTRY, models.SPEECH)):
                     values["model"] = models.resolve(values["model"]).id
                 return self.send_data(db.search(**values))
             if route.startswith("/api/items/"):
@@ -295,6 +304,14 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_data(self.server.manager.action(data))
                 except OSError as exc:
                     raise ValueError("模型目录不可用，请检查磁盘和读写权限") from exc
+            if route == "/api/voices/preview":
+                return self.send_data(self.server.manager.voice_preview(data))
+            if route == "/api/voices/save":
+                return self.send_data(speech.save(db, data))
+            if route == "/api/voices/plan":
+                return self.send_data(speech.plan(db, data))
+            if route == "/api/voices/export":
+                return self.send_data(speech_output.export(db, data.get("id")))
             if route == "/api/models/default":
                 return self.send_data(models.set_default(db, data))
             if route == "/api/retry":
@@ -337,7 +354,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_data(db.export(data))
             if route == "/api/reveal":
                 location = db.exports
-                if data.get("music"):
+                if data.get("voice"):
+                    item = db.get(ident(data["voice"]))
+                    location = Path(speech_output.exported(db, item["project"], item["id"])["path"])
+                elif data.get("music"):
                     location = db.music.file(
                         data.get("item"), data.get("project"), data["music"], "loop"
                     ).parent

@@ -4,9 +4,11 @@
 
 听到一声撞击，可以从游戏事件找到成品、试听它用到的原料、查看录入的制作配方，再用原提示词和种子试制新声音。多个项目可共用一个 WAV，各自保存剪辑、分组、标签和用途。
 
-SoundBench is a local audio workbench for game developers. Search by prompt, seed, file or gameplay cue, audition a mix and its sources, and reuse one immutable recording in multiple projects. The core runs without a model or cloud account. The current interface is in Chinese.
+SoundBench is a local audio workbench for game developers. Search by prompt, seed, file or gameplay cue, audition a mix and its sources, and reuse one immutable recording in multiple projects. The core runs without a model or cloud account. On Apple silicon you can also generate sound effects, instrumental music, Mandarin character dialogue and narration locally. The current interface is in Chinese.
 
-## v0.4
+## v0.5
+
+- **[角色配音和语音旁白](docs/voice.md)**　按项目保存角色音色和版本。用预设音色试读中文台词，调整情绪、语速和读音，按行或空行分段，导出整轨、分段 WAV 和原文字幕。
 
 - **素材库**　项目、分组、角色、动作、标签、收藏、授权备注和跨项目引用。检索中英文提示词、种子、批次、素材 ID、SHA-256 和路径。
 - **制作记录**　成品能反查原料，原料能列出引用它的成品。按相同的原文与实际输入归组，保留批次、变体和已知模型修订。
@@ -20,9 +22,9 @@ SoundBench is a local audio workbench for game developers. Search by prompt, see
 - **批量交付**　预检路径和实际 WAV 摘要，生成全量或增量包。输出始终留在本地工作区。
 - **配乐台**　按实际波形标记循环区、校准节拍网格、试听跨接点，叠加项目音效检查听感。将前奏、循环和尾奏分开导出，附采样帧数和来源清单。
 
-v0.4 支持音效、循环配乐和纯器乐主题曲。角色配音、旁白、歌词演唱和云端服务未接入。生成只在本机运行，仓库不含权重。
+v0.5 支持音效、循环配乐、纯器乐主题曲、中文角色台词和旁白。当前仅使用预设音色，未接入声音克隆、歌词演唱或云端推理。生成只在本机运行，仓库不含权重。
 
-从 v0.1 到 v0.3 的任一版本升级时先停服务并按[迁移指南](docs/migration.md)备份。沿用原工作区和模型目录，无需重新导入。模型库独立于工作区备份，请另行保留。
+从 v0.1 到 v0.4 的任一版本升级时先停服务并按[迁移指南](docs/migration.md)备份。沿用原工作区和模型目录，无需重新导入。模型库独立于工作区备份，请另行保留。
 
 ## 启动
 
@@ -76,6 +78,12 @@ printf '%s\n' "$DATA" > .soundbench-data
 - 没有权重时，选择所需型号，点击「手动下载」。先核对修订、来源许可、下载量与安装目录，确认后才开始传输。
 - 使用外置盘时，把 `SOUNDBENCH_DATA` 或 `SOUNDBENCH_MODELS` 设在已挂载的卷上。管理页可调整后续安装的位置。已有版本和工作区素材不会随之移动。
 
+## 从一句台词开始
+
+1. 进入[配音台](http://127.0.0.1:8797/voice)，选择项目，再点「新建音色」。为角色起名，选择预设、情绪和语速。未安装语音模型时可以先保存角色、检查读音和分段。
+2. 在模型管理中准备 Qwen3-TTS。输入一句台词，在「预览读法」中核对多音字。生成两个候选，比较停顿与重音。
+3. 切换到「语音旁白」，按空行划分镜头。用「分段导出」获取完整声音、逐段 WAV、SRT 与参数清单。详见[配音台指南](docs/voice.md)。
+
 ## 从一段音乐开始
 
 1. 打开[生成音频](http://127.0.0.1:8797/?create=music)，选择“背景音乐”和保存项目。可以切换可用模型、选择预设，或输入自己的描述。需要先按[本地模型配置](docs/models.md)准备权重。
@@ -88,7 +96,7 @@ printf '%s\n' "$DATA" > .soundbench-data
 - [合成、视频复听和交付](docs/production.md) 包括配方、版本审核、片段和增量包。
 - [CLI 和 HTTP API](docs/cli.md) 包括登记外部混音结果、反查和按项目交付。
 - [工作区与迁移](docs/migration.md) 包括只读预检、原料映射、备份、恢复和重建索引。
-- [本地模型与来源](docs/models.md) 包括 Stable Audio 与 OPUS-MT 的手动下载、离线安装和版本回退。
+- [本地模型与来源](docs/models.md) 包括 Stable Audio、Qwen3-TTS 与 OPUS-MT 的手动下载、离线安装和版本回退。
 - [开发和验收](docs/development.md) 包括核心测试和浏览器回归。
 
 工作台面向受信任的单用户设备。HTTP 服务不提供用户认证。不要对公网或局域网转发端口。不要把真实项目、音频、权重、日志、任务快照、备份或包含个人路径的配置提交到仓库。
@@ -97,4 +105,4 @@ printf '%s\n' "$DATA" > .soundbench-data
 
 本仓库代码采用 [MIT 许可证](LICENSE)。请单独核对依赖、模型、参考资料与输出的使用条件。仓库不附带模型权重、商业游戏素材或私有生产记录。
 
-可选音频生成模块 · Powered by Stability AI.
+可选音效与配乐模块 · Powered by Stability AI. 语音模块使用 [Qwen3-TTS](https://github.com/QwenLM/Qwen3-TTS)。

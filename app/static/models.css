@@ -173,6 +173,9 @@
   width: 22px;
   height: 22px;
 }
+[data-slug='qwen3-tts-customvoice'] {
+  --tone: #efa7b9;
+}
 [data-slug='medium'] {
   --tone: #ff9b62;
 }

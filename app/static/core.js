@@ -3,6 +3,7 @@ const $ = (id) => document.getElementById(id),
   panel = $('modal'),
   body = $('body');
 const shapes = {
+  mic: 'M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0zM5 10v1a7 7 0 0 0 14 0v-1M12 18v4M8 22h8',
   chip: 'M5 5h14v14H5zM9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3',
   drive: 'M3 13h18v7H3zM3 13l3-9h12l3 9M6 16.5h.2M10 16.5h.2',
   external: 'M14 4h6v6m0-6L10 14M10 5H4v15h15v-6',
@@ -87,6 +88,8 @@ const common = '通用素材',
 const kinds = {
   source: '生成原声',
   music: '背景音乐',
+  voice: '角色配音',
+  narration: '语音旁白',
   game: '游戏成品',
   take: '加工候选',
   baseline: '基准录音',

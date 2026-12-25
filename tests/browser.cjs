@@ -52,6 +52,25 @@ async function test() {
       false
     );
     assert.equal(await $('#rows .row').count(), 50);
+    const scope = await $('#scope').textContent();
+    await $('#scope').evaluate((node) => {
+      node.textContent = '很长的项目名称用来检查配音台入口与项目切换按钮是否重叠';
+    });
+    for (const width of [1440, 1120, 986, 851, 1600]) {
+      await page.setViewportSize({ width, height: 850 });
+      const fits = await page.evaluate(() => {
+        const box = (s) => document.querySelector(s).getBoundingClientRect();
+        return (
+          box('#projects').right <= box('.head nav').left &&
+          box('.head nav').right <= box('.tools').left &&
+          box('.tools').right <= innerWidth &&
+          document.documentElement.scrollWidth <= innerWidth
+        );
+      });
+      assert(fits, 'header ' + width);
+    }
+    await $('#scope').evaluate((node, value) => (node.textContent = value), scope);
+    await page.setViewportSize({ width: 1366, height: 850 });
     await $('#next').click();
     await resultCount(2);
     await $('#prev').click();
@@ -225,7 +244,7 @@ async function test() {
     assert.equal(await $('#create').isDisabled(), true);
     await $('#engine').click();
     await page.waitForSelector('[data-model="medium"]');
-    assert.equal(await $('[data-model]').count(), 4);
+    assert.equal(await $('[data-model]').count(), 5);
     assert.equal(
       await $('#backStudio')
         .getAttribute('href')
@@ -259,10 +278,64 @@ async function test() {
     await $('#backStudio').click();
     await $('#taskMusic[aria-pressed="true"]').waitFor();
     assert.equal(await $('#dest').inputValue(), '舞台');
+    await $('#taskVoice').click();
+    await $('#newVoice:enabled').waitFor();
+    assert.equal(await $('#voiceProject').inputValue(), '舞台');
+    await $('#newVoice').click();
+    await $('#actorName').fill('守夜人');
+    await $('#actorSpeaker').selectOption('uncle_fu');
+    await $('#actorStyle').fill('稳重');
+    await $('#actorReadings').fill('城长=城掌');
+    assert(await $('#testVoice').isDisabled());
+    await $('#saveVoice').click();
+    await $('#actorList [aria-pressed=true]').waitFor();
+    const initialVersion = await $('#revision').inputValue();
+    await $('#script').fill('城长到了。\n守住南门。');
+    await page.waitForFunction(() => document.querySelector('#plan').textContent.includes('城掌到了'));
+    assert(await $('#synthesize').isDisabled());
+    await $('#editVoice').click();
+    await $('#actorStyle').fill('克制');
+    await $('#saveVoice').click();
+    await page.waitForFunction(() => document.querySelector('#revision').options.length === 2);
+    await $('#revision').selectOption(initialVersion);
+    await $('#narrationMode').click();
+    await $('#script').fill('第一幕。\n城长到了。');
+    await $('#roleMode').click();
+    assert.equal(await $('#script').inputValue(), '城长到了。\n守住南门。');
+    await $('#narrationMode').click();
+    assert.equal(await $('#script').inputValue(), '第一幕。\n城长到了。');
+    await $('#roleMode').click();
+    await $('#newVoice').click();
+    await $('#actorName').fill('引路人');
+    await $('#saveVoice').click();
+    await page.waitForFunction(() =>
+      document.querySelector('#actorList [aria-pressed=true]')?.innerText.includes('引路人')
+    );
+    assert.equal(await $('#script').inputValue(), '');
+    await $('#script').fill('左边是船坞。');
+    await $('#actorList button').filter({ hasText: '守夜人' }).click();
+    assert.equal(await $('#script').inputValue(), '城长到了。\n守住南门。');
+    assert.equal(await $('#revision').inputValue(), initialVersion);
+    await $('#actorList button').filter({ hasText: '引路人' }).click();
+    assert.equal(await $('#script').inputValue(), '左边是船坞。');
+    for (const width of [320, 390, 768, 1180, 1440]) {
+      await page.setViewportSize({ width, height: 840 });
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'voice ' + width);
+    }
+    await $('#voiceModel').click();
+    await page.waitForSelector('[data-model="qwen3-tts-customvoice"][aria-pressed=true]');
+    assert.match(await $('#modelDetails').textContent(), /中文角色配音/);
+    assert.doesNotMatch(await $('#modelDetails').textContent(), /Stability|Gemma/);
+    await $('#backStudio').click();
+    await $('#newVoice:enabled').waitFor();
+    assert.equal(await $('#voiceProject').inputValue(), '舞台');
+    await $('#voiceProject').selectOption('');
+    await page.waitForFunction(() => !document.querySelector('#actorList [aria-pressed=true]'));
+    assert.equal(await $('#script').inputValue(), '');
     assert(requests.every((u) => u.startsWith(url) || u.startsWith('blob:') || u.startsWith('data:')));
     assert.deepEqual(errors, []);
     console.log(
-      'Browser tests passed. Independent projects, search, lineage, events, A/B, mix versions, video notes, packages, music cues, offline picker, model plans, offline validation, storage, WAV import and mobile layout.'
+      'Browser tests passed. Independent projects, search, lineage, events, A/B, mix versions, video notes, packages, music cues, offline picker, model plans, offline validation, voice versions and script planning, storage, WAV import and mobile layout.'
     );
   } catch (e) {
     console.error('Browser fixture for diagnosis', root);

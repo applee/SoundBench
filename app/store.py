@@ -307,6 +307,7 @@ class Studio:
             "task",
             "base_caption",
             "music",
+            "speech",
             "retry_of",
         }
         if set(props) - allowed:
@@ -351,6 +352,8 @@ class Studio:
                 item["favorite"] = data["favorite"]
             if "title" in data:
                 item["title"] = text(data["title"], 80)
+            if "speech" in item and category(data.get("project", item["project"])) != item["project"]:
+                raise ValueError("配音需保留原音色所属的主项目，请改用关联项目")
             for name in ("project", "projects"):
                 if name in data:
                     item[name] = data[name]

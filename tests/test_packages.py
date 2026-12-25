@@ -49,7 +49,7 @@ def materialize(folder, contents):
 
 class CatalogueTests(unittest.TestCase):
     def test_known_revisions_only_list_pinned_files(self):
-        for slug in ("small-music", "small-sfx", "medium", "translation"):
+        for slug in ("small-music", "small-sfx", "medium", catalog.TTS, "translation"):
             pkg = catalog.builtin(slug)
             self.assertEqual(pkg, catalog.unpack(pkg.record()))
             self.assertRegex(pkg.revision, r"^[0-9a-f]{40}$")

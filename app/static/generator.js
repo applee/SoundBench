@@ -163,17 +163,12 @@ function drawModel() {
   const pinned = m && inventory.preferences[taskType] === m.id;
   $('pinModel').textContent = pinned ? '取消默认' : '设为默认';
   $('pinModel').disabled = !pinned && !m?.available;
-  const ready = inventory?.models.filter((r) => r.available).length || 0;
+  const available = inventory ? [...inventory.models, inventory.speech].filter((r) => r?.available) : [];
+  const ready = available.length;
   $('model').textContent = retryInventory ? '等待重试' : ready ? '本地模型 ' + ready : '素材模式';
   $('engine').classList.toggle('muted', !ready);
   $('engine').title =
-    '模型管理 · ' +
-    (ready
-      ? inventory.models
-          .filter((r) => r.available)
-          .map((r) => r.name)
-          .join(' · ')
-      : m?.reason || '读取中');
+    '模型管理 · ' + (ready ? available.map((r) => r.name).join(' · ') : m?.reason || '读取中');
   $('modelReason').textContent = retryInventory
     ? '读取本地模型失败，稍后自动重试。仍可导入和编辑 WAV。'
     : !m?.available
@@ -226,13 +221,14 @@ function showModels() {
   if (!inventory) return;
   modal(
     '本地模型',
-    `<p class="hint">Stable Audio 3 · MLX 本机推理。模型需单独配置，切换不会下载文件。生成前请核对模型与素材许可。</p>` +
-      inventory.models
+    `<p class="hint">MLX 本机推理。模型需单独配置，切换不会下载文件。生成前请核对模型与素材许可。</p>` +
+      [...inventory.models, inventory.speech]
+        .filter(Boolean)
         .map(
           (
             m
           ) => `<div class="modelEntry"><div class="labelLine"><b>${esc(m.name)}</b><span class="tag">${m.available ? '就绪' : '不可用'}</span></div>
- <small>${m.tasks.map((t) => (t === 'music' ? '背景音乐 ≤ ' + m.limits[t] + ' s' : '音效 ≤ 60 s')).join('　·　')}${m.bytes ? '　·　' + (m.bytes / 1024 ** 3).toFixed(2) + ' GiB' : ''}</small>
+ <small>${m.tasks.map((t) => (kinds[t] && t !== 'music' ? kinds[t] : t === 'music' ? '背景音乐 ≤ ' + m.limits[t] + ' s' : '音效 ≤ 60 s')).join('　·　')}${m.bytes ? '　·　' + (m.bytes / 1024 ** 3).toFixed(2) + ' GiB' : ''}</small>
  <p>${esc(m.reason || m.revision || '没有来源清单')}</p>
  ${m.weights_sha256 ? `<p>${m.verified ? '主权重与清单一致' : '主权重未提供对照值'} · SHA-256<br>${esc(m.weights_sha256)}</p>` : ''}</div>`
         )
@@ -505,6 +501,7 @@ const jobLabel = {
 
 async function reuse(item) {
   if (!item?.prompt) return;
+  if (item.speech) return voiceStudio(item);
   follows = false;
   setMode('create');
   changeTask(item.type === 'music' ? 'music' : 'sfx');
@@ -614,6 +611,7 @@ async function jobsModal() {
             when(j.created) +
             ' · ' +
             (j.archived ? '旧工作台 · ' : '') +
+            (j.speech ? esc(`${j.speech.profile.name} · ${j.speech.scene} · `) : '') +
             (j.model ? esc(j.model.split('/').at(-1).replace('stable-audio-3-', '')) + ' · ' : '') +
             esc(jobLabel[j.status]) +
             ' ' +

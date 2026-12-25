@@ -20,8 +20,8 @@ function drawDetails() {
     ? [proj(it.view_project), it.collection].filter(Boolean).join('  /  ')
     : '素材详情';
   $('kindBadge').innerHTML = it ? mark(it.type) : '';
-  $('openMusic').hidden = it?.type !== 'music' && !(it?.duration > 120);
-  $('openMix').hidden = !$('openMusic').hidden;
+  $('openMusic').hidden = !!it?.speech || (it?.type !== 'music' && !(it?.duration > 120));
+  $('openMix').hidden = !$('openMusic').hidden || (!!it?.speech && it.duration > 120);
   $('previousAsset').hidden = !returning.length;
   $('total').textContent = clock(it?.duration || 0);
   $('fav').classList.toggle('on', !!it?.favorite);
@@ -29,6 +29,9 @@ function drawDetails() {
   $('record').hidden = !it;
   document.querySelectorAll('.editor button,.editor input').forEach((b) => (b.disabled = !it));
   $('reuse').hidden = !it?.prompt;
+  $('reuse').querySelector('span').textContent = it?.speech ? '配音台' : '复用参数';
+  $('reuse').title = it?.speech ? '在配音台复用音色和原文' : '复用提示词和参数';
+  $('reuse').setAttribute('aria-label', $('reuse').title);
   $('openMix').querySelector('span').textContent = it?.selected
     ? '已选版'
     : it?.mix_count
@@ -65,16 +68,23 @@ function rowValue(label, value, code = false) {
 function production(it) {
   let content = '';
   if (it.prompt) {
-    content += `<div class="sectionHead"><h3>生成提示词</h3><div class="spacer"></div>${it.prompt_count > 1 ? `<button id="samePair" class="plain small">同提示词 · ${it.prompt_count} 条 ${icon('right')}</button>` : ''}
+    content += `<div class="sectionHead"><h3>${it.speech ? '配音原文' : '生成提示词'}</h3><div class="spacer"></div>${it.prompt_count > 1 ? `<button id="samePair" class="plain small">同提示词 · ${it.prompt_count} 条 ${icon('right')}</button>` : ''}
    ${it.batch ? `<button id="sameBatch" class="plain small">查看同批次 ${icon('right')}</button>` : ''}</div>
    <div class="prompts"><p>${esc(it.prompt)}</p>
-   ${it.caption ? `<div class="hint">实际模型输入</div><p lang="en">${esc(it.caption)}</p>` : ''}</div>
+   ${it.caption ? `<div class="hint">${it.speech ? '实际读法' : '实际模型输入'}</div><p lang="${it.speech ? 'zh-CN' : 'en'}">${esc(it.caption)}</p>` : ''}</div>
    <div class="params"><span>种子 <b>${esc(it.seed ?? '未记录')}</b></span>
     ${it.steps ? `<span>${esc(it.steps)} 步</span>` : ''}
     ${it.variant ? `<span>变体 ${esc(it.variant)}</span>` : ''}
     ${it.model ? `<span>${esc(it.model)}</span>` : ''}
     ${it.task === 'music' ? `<span>目标 · ${esc(it.music?.meter || '自由')} ${it.music?.bpm ? esc(it.music.bpm) + ' BPM' : ''}</span>` : ''}
    </div>`;
+    if (it.speech) {
+      const s = it.speech,
+        p = s.profile;
+      content += `<dl>${rowValue('音色版本', p.name + ' · v' + p.version + ' · ' + p.speaker)}${rowValue('用途', s.scene)}
+      ${rowValue('情绪与语速', s.emotion + ' · ' + s.pace)}${rowValue('分段', s.segments.length + ' 段 · 段间 ' + s.pause_ms + ' ms')}
+      ${rowValue('表演指令', s.instruct)}</dl>`;
+    }
   } else if (!it.sources.length) {
     content += `<h3>来源</h3><p class="paragraph">${esc(it.type === 'baseline' ? '基准录音，未使用生成提示词。' : '导入的 WAV 暂无原料关联。')}</p>`;
   }

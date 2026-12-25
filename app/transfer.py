@@ -12,7 +12,7 @@ from graphlib import CycleError, TopologicalSorter
 from hashlib import sha256
 from pathlib import Path
 
-from . import dsp, models
+from . import dsp, models, speech, speech_output
 from .config import HOME, exclusive_workspace, outside_code, require_workspace
 from .delivery import check_packages
 from .projects import Projects
@@ -111,19 +111,39 @@ def checked_copy(src, dst, fingerprint):
 
 
 def verify(db):
+    voice_errors, voice_exports = speech_output.verify(db)
     errors = (
         db.warnings[:]
         + db.production.verify()
         + db.music.verify()
+        + voice_errors
         + db.reviews.verify()
         + check_packages(db)
     )
+    profiles = {}
     for project in db.registry.by_id.values():
+        try:
+            profiles[db.registry.pid(project)] = {
+                row["id"]: row for row in speech.profiles(db, project)
+            }
+        except (ValueError, OSError) as exc:
+            errors.append(f"项目音色异常 {project} · {exc}")
         try:
             models.preferences(db, project)
         except (ValueError, TypeError, OSError, KeyError) as exc:
             errors.append(f"项目模型设置异常 {project} · {exc}")
+    for job in db.jobs.values():
+        if job.get("task") in models.SPEECH.tasks and not job.get("archived"):
+            try:
+                pid = db.registry.pid(job["project"])
+                speech.check_job(job, pid, profiles[pid])
+            except (ValueError, KeyError, TypeError) as exc:
+                errors.append(f"配音任务异常 {job['id']} · {exc}")
     for asset, item in db.items.items():
+        if "speech" in item:
+            profile = item["speech"]["profile"]
+            if profiles.get(item["project_id"], {}).get(profile["id"]) != profile:
+                errors.append(f"{asset} 引用的音色版本缺失或已变化")
         if digest(db.source(asset)) != item["sha256"]:
             errors.append(f"{asset} WAV 摘要不匹配")
     for rec in db.history.values():
@@ -165,6 +185,8 @@ def verify(db):
         projects=len(db.projects),
         links=sum(len(i["parents"]) for i in db.items.values()),
         exports=len(db.history),
+        voice_versions=sum(len(v) for v in profiles.values()),
+        voice_exports=voice_exports,
         fts5=db.index.fts,
     )
 

@@ -235,9 +235,74 @@ def add_model_commands(commands):
             cmd.add_argument("--timeout", type=int, default=3600)
 
 
+def voice_command(args):
+    if args.operation == "list":
+        return request("voices?" + urlencode({"project": args.project}))
+    if args.operation == "export":
+        return request("voices/export", {"id": ident(args.id)})
+    if args.operation == "plan":
+        return request(
+            "voices/plan",
+            options(
+                args,
+                "task",
+                "project",
+                "profile",
+                "prompt",
+                "pace",
+                "emotion",
+                "scene",
+                "direction",
+                "pause_ms",
+                "split",
+            ),
+        )
+    payload = options(args, "project", "name", "speaker", "style", "previous", "emotion", "pace")
+    rules = {}
+    for raw in args.reading:
+        key, sep, value = raw.partition("=")
+        if not sep or key in rules:
+            raise ValueError("请按 原词=读法 填写，原词不可重复")
+        rules[key] = value
+    return request("voices/save", dict(payload, readings=rules))
+
+
+def add_line_options(cmd):
+    cmd.add_argument("--profile", help="当前项目的音色版本 ID")
+    cmd.add_argument("--scene", help="台词用途，如剧情、技能、胜利")
+    cmd.add_argument("--emotion", help="本次情绪，默认沿用音色")
+    cmd.add_argument("--pace", choices=("自然", "从容", "急促"), help="语速表演指令")
+    cmd.add_argument("--direction", help="本次的补充表演指令")
+    cmd.add_argument("--split", choices=("line", "paragraph"), help="按换行或空行分段，空行仅限旁白")
+    cmd.add_argument("--pause-ms", type=int, help="段间额外静音，0–3000 毫秒")
+
+
+def add_voice_commands(commands):
+    group = commands.add_parser("voice", help="角色音色、台词预览与分段打包")
+    subs = group.add_subparsers(dest="operation", required=True)
+    subs.add_parser("list", help="查看预设音色和已保存版本").add_argument("--project", default="")
+    subs.add_parser("export", help="打包原声、分段、字幕和清单到项目目录").add_argument("id")
+    save = subs.add_parser("save", help="创建角色或另存完整的新版本")
+    save.add_argument("--name", required=True)
+    save.add_argument("--speaker", required=True, help="预设标识，见 voice list")
+    save.add_argument("--project", default="")
+    save.add_argument("--style")
+    save.add_argument("--pace", choices=("自然", "从容", "急促"))
+    save.add_argument("--emotion")
+    save.add_argument("--reading", action="append", default=[], help="原词=读法，可多次传入")
+    save.add_argument("--previous", help="同角色最新版本 ID")
+    plan = subs.add_parser("plan", help="预览实际读法和分段，不加载模型")
+    plan.add_argument("--project", default="")
+    plan.add_argument("--task", choices=("voice", "narration"), default="voice")
+    plan.add_argument("prompt", help="原文，换行分段")
+    add_line_options(plan)
+
+
 def run(args):
     cmd = args.cmd
     connect()
+    if cmd == "voice":
+        return voice_command(args)
     if cmd == "model":
         return model_command(args)
     if cmd in ("music", "music-history"):
@@ -343,6 +408,9 @@ def run(args):
             "collection",
             "kind",
             "usage",
+            "character",
+            "scene",
+            "profile",
             "model",
             "clip",
             "at",
@@ -388,6 +456,13 @@ def run(args):
                 "seed",
                 "steps",
                 "collection",
+                "profile",
+                "emotion",
+                "pace",
+                "direction",
+                "scene",
+                "pause_ms",
+                "split",
             ),
         )
         return job if args.no_wait else wait_for(job, args.timeout)
@@ -487,9 +562,13 @@ def parser():
         listing.add_argument("--at", type=float, help="复听时间点，秒")
         listing.add_argument("--tolerance", type=float, help="时间点前后允许误差，秒")
         listing.add_argument("--model", help="按保存的模型 ID 或已支持的简称筛选")
+        listing.add_argument("--character", help="角色名，精确匹配全部版本")
+        listing.add_argument("--profile", help="音色版本 ID")
+        listing.add_argument("--scene", help="台词用途或旁白")
         listing.add_argument("--kind", choices=("import", "generated"))
         listing.add_argument(
-            "--usage", choices=("source", "game", "take", "baseline", "import", "music")
+            "--usage",
+            choices=("source", "game", "take", "baseline", "import", "music", "voice", "narration"),
         )
         listing.add_argument("--favorites", action="store_true")
         listing.add_argument("--order", choices=("new", "old", "title"))
@@ -509,6 +588,7 @@ def parser():
     action = song.add_mutually_exclusive_group()
     action.add_argument("--save", action="store_true")
     action.add_argument("--export", action="store_true")
+    add_voice_commands(commands)
     add_model_commands(commands)
     registry = commands.add_parser("models", help="列出本地模型、任务能力、修订和项目默认值")
     registry.add_argument("--project", default="")
@@ -520,8 +600,9 @@ def parser():
     retry = commands.add_parser("retry", help="重试未完成的变体")
     retry.add_argument("id")
     retry.add_argument("--no-wait", action="store_true")
-    gen = commands.add_parser("generate", help="生成音效或背景音乐，默认等待完成")
-    gen.add_argument("--task", choices=("sfx", "music"), default="sfx")
+    gen = commands.add_parser("generate", help="生成音效、配乐、台词或旁白，默认等待完成")
+    gen.add_argument("--task", choices=("sfx", "music", "voice", "narration"), default="sfx")
+    add_line_options(gen)
     gen.add_argument("--model", help="模型标识或简称，默认沿用项目设置")
     gen.add_argument("--bpm", type=float, help="期望速度 30–240")
     gen.add_argument("--meter", choices=("2/4", "3/4", "4/4", "6/8", "free"))
@@ -534,7 +615,7 @@ def parser():
     gen.add_argument("--duration", type=float, help="音效 0.3–60 秒，音乐 4 秒起，最长时长见 models")
     gen.add_argument("--count", type=int, default=1, choices=range(1, 9), help="变体数量")
     gen.add_argument("--seed", type=int, help="指定起始种子，默认随机")
-    gen.add_argument("--steps", type=int, default=8, help="推理步数")
+    gen.add_argument("--steps", type=int, help="音效或音乐推理步数，默认 8")
     gen.add_argument("--no-wait", action="store_true", help="返回任务信息，不等待生成")
     commands.add_parser("jobs", help="列出任务")
     commands.add_parser("job", help="查询任务").add_argument("id")

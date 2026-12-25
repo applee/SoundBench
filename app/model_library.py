@@ -51,6 +51,16 @@ def details(pkg):
             terms_url="https://huggingface.co/Helsinki-NLP/opus-mt-zh-en",
         )
     m = models.resolve(pkg.slug)
+    if pkg.slug == catalog.TTS:
+        return dict(
+            name=m.name,
+            tasks=list(m.tasks),
+            hardware="Apple 芯片 Mac · MLX · 8bit",
+            purpose="中文角色配音与分段旁白 · 9 种预设音色 · 24 kHz 单声道",
+            runtime_issue=models.runtime_issue(),
+            terms="Qwen3-TTS · 原模型与使用说明",
+            terms_url=f"{catalog.HUB}/Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice",
+        )
     limits = []
     if models.SFX in m.tasks:
         limits.append("音效 0.3–60 秒")
@@ -222,7 +232,7 @@ class Library:
 
     def _candidates(self, pkg, state):
         for slug in dict.fromkeys([pkg.slug, *catalog.LOCK]):
-            if (slug == catalog.AUX) != (pkg.slug == catalog.AUX):
+            if slug != pkg.slug and {slug, pkg.slug} & {catalog.AUX, catalog.TTS}:
                 continue
             for slot in self._slots(slug, state):
                 try:

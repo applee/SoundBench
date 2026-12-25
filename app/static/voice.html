@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>配音台 · SoundBench</title>
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/voice.css" />
+    <script defer src="/core.js"></script>
+    <script defer src="/voice_takes.js"></script>
+    <script defer src="/voice.js"></script>
+  </head>
+  <body class="voicePage">
+    <header>
+      <div class="voiceWrap voiceBar">
+        <a class="brand" href="/"
+          ><img src="/icon.svg" width="34" height="34" alt="" />SoundBench <small>v0.5</small></a
+        >
+        <span class="divider"></span>
+        <h1>配音台</h1>
+        <div class="spacer"></div>
+        <a id="voiceModel" class="voiceLink" href="/models?model=qwen3-tts-customvoice"
+          ><i data-i="chip"></i><span id="engineLabel">语音模型</span></a
+        >
+        <a id="backLibrary" class="voiceLink" href="/"><i data-i="left"></i>素材库</a>
+      </div>
+    </header>
+    <main class="voiceWrap">
+      <div id="voiceProblem" hidden role="alert"></div>
+      <div class="voiceGrid">
+        <section class="voiceCard cast">
+          <div class="castTop">
+            <div class="vLine">
+              <label for="voiceProject">当前项目</label
+              ><button id="newProject" class="plain small" disabled><i data-i="plus"></i>新建项目</button>
+            </div>
+            <select id="voiceProject" disabled></select>
+          </div>
+          <div class="vLine">
+            <h2>角色音色 <span id="actorCount" class="badge">0</span></h2>
+            <button id="newVoice" class="soft small" disabled><i data-i="plus"></i>新建音色</button>
+          </div>
+          <div id="actorList" aria-label="角色音色列表"></div>
+          <div class="voiceVersions" id="versions" hidden>
+            <div class="vLine">
+              <label for="revision">音色版本</label>
+              <button id="editVoice" class="plain small"><i data-i="edit"></i>编辑音色</button>
+            </div>
+            <select id="revision"></select>
+            <p id="actorStyleText"></p>
+            <p id="dictionaryText"></p>
+          </div>
+        </section>
+        <section class="voiceCard writing">
+          <div class="segments" id="speechType" aria-label="语音类型">
+            <button id="roleMode" class="chosen" aria-pressed="true"><i data-i="mic"></i>角色配音</button>
+            <button id="narrationMode" aria-pressed="false"><i data-i="library"></i>语音旁白</button>
+          </div>
+          <div class="vLine scriptHeader">
+            <label for="script" id="scriptLabel">台词原文</label
+            ><span id="characterCount" class="voiceN">0 / 160</span>
+          </div>
+          <textarea
+            id="script"
+            rows="5"
+            spellcheck="false"
+            placeholder="输入角色说的话，每行一句。角色名和动作写在表演指令中。"
+          ></textarea>
+          <div class="vLine segmentRow">
+            <span id="splitHint">换行分段</span>
+            <button id="showPlan" class="plain small" aria-expanded="false">
+              预览读法<i data-i="down"></i>
+            </button>
+          </div>
+          <p id="scriptIssue" role="status" hidden></p>
+          <div id="plan" hidden></div>
+          <div class="vFields">
+            <label id="sceneField">台词用途<select id="scene"></select></label>
+            <label id="splitField" hidden
+              >分段方式<select id="split">
+                <option value="line">每行一段</option>
+                <option value="paragraph">空行分段</option>
+              </select></label
+            >
+            <label
+              >素材名称<input id="takeName" type="text" maxlength="70" placeholder="自动取角色和开头"
+            /></label>
+          </div>
+          <div class="vFields timing">
+            <label
+              >情绪<input id="emotion" type="text" maxlength="24" list="emotions" placeholder="平静"
+            /></label>
+            <label title="以表演指令引导语速，实际时长以生成结果为准">语速<select id="pace"></select></label>
+            <label title="在各段之间额外插入的静音长度"
+              >段间停顿 <small>ms</small
+              ><input id="pauseMs" type="number" min="0" max="3000" step="10" value="200"
+            /></label>
+          </div>
+          <label class="vField"
+            >本次表演指令 <small>可选</small
+            ><input
+              id="direction"
+              type="text"
+              maxlength="160"
+              placeholder="例如，压低声音，后半句带一点急迫感"
+          /></label>
+          <details id="extraControls">
+            <summary>更多设置 <span>分组、种子与实际指令</span></summary>
+            <div class="vFields">
+              <label>素材分组<input id="groupName" type="text" maxlength="80" placeholder="可选" /></label>
+              <label
+                >起始种子<input id="takeSeed" type="number" min="0" max="4294967295" placeholder="随机"
+              /></label>
+            </div>
+            <p id="actualDirection"></p>
+            <p>语速和情绪通过指令引导，实际读法、时长和表演效果请以试听为准。</p>
+          </details>
+          <div class="recordRow">
+            <select id="copies" aria-label="候选数量">
+              <option value="1">1 个候选</option>
+              <option value="2">2 个候选</option>
+              <option value="3">3 个候选</option>
+              <option value="4">4 个候选</option>
+            </select>
+            <button id="synthesize" class="primary" disabled>
+              <i data-i="wave"></i><span>生成配音</span>
+            </button>
+          </div>
+          <div id="costHint" class="smallRemark">保存在当前项目 · 24 kHz 单声道 WAV</div>
+          <div id="progressBox" role="status" hidden></div>
+        </section>
+        <section class="voiceCard listens">
+          <div class="vLine">
+            <h2><i data-i="volume"></i>试听与导出</h2>
+            <span id="takeCount" class="badge">0</span>
+          </div>
+          <div id="takePanel"></div>
+          <div id="lineHistory">
+            <div class="vLine">
+              <h3 id="takeHeading">最近录音</h3>
+              <select id="historyFilter" aria-label="录音范围">
+                <option value="actor">当前角色</option>
+                <option value="version">当前版本</option>
+                <option value="project">整个项目</option>
+              </select>
+            </div>
+            <div class="historySearch">
+              <input id="filterText" type="text" placeholder="搜索原文、读法或名称" aria-label="搜索录音" />
+              <select id="filterScene" aria-label="筛选台词用途"></select>
+            </div>
+            <div id="takes"></div>
+            <div class="vLine" id="pages" hidden>
+              <button class="soft small" id="priorPage">上一页</button
+              ><span class="voiceN" id="pageLabel"></span
+              ><button class="soft small" id="nextPage">下一页</button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+    <datalist id="emotions">
+      <option value="平静"></option>
+      <option value="沉稳"></option>
+      <option value="坚定"></option>
+      <option value="愤怒"></option>
+      <option value="欣喜"></option>
+      <option value="温和"></option>
+      <option value="紧张"></option>
+      <option value="悲伤"></option>
+      <option value="庄重"></option>
+    </datalist>
+    <audio id="listen" preload="none"></audio>
+    <dialog id="modal" aria-labelledby="modalTitle">
+      <div class="modalHeading">
+        <h2 id="modalTitle"></h2>
+        <button id="close" class="icon" title="关闭"><i data-i="close"></i></button>
+      </div>
+      <div id="body"></div>
+    </dialog>
+    <div role="status" id="toast" hidden></div>
+  </body>
+</html>

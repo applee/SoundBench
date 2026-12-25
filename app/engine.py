@@ -5,7 +5,6 @@ import sys
 from time import perf_counter
 
 import mlx.core as mx
-from mlx_audio.music.generate import generate_music
 
 from . import models
 from .config import HOME
@@ -22,20 +21,41 @@ def run():
     for index in range(task["count"]):
         path = (HOME / "runtime") / (task["id"] + "-" + str(index) + ".wav")
         started = perf_counter()
-        generate_music(
-            task["caption"],
-            None,
-            model,
-            duration=task["duration"],
-            steps=task["steps"],
-            seed=(task["seed"] + index) % (2**32),
-            output_path=path,
-            verbose=False,
-        )
+        seed = (task["seed"] + index) % (2**32)
+        details = {}
+        if task["task"] in models.SPEECH.tasks:
+            from .speech_engine import render
+
+            try:
+                details["speech"] = render(
+                    model,
+                    task["speech"],
+                    seed,
+                    path,
+                    mx.random.seed,
+                    lambda index: print(f"CUE {index}", flush=True),
+                )
+            except ValueError as exc:
+                print("JOB_ERROR " + json.dumps(str(exc)), flush=True)
+                return
+        else:
+            from mlx_audio.music.generate import generate_music
+
+            generate_music(
+                task["caption"],
+                None,
+                model,
+                duration=task["duration"],
+                steps=task["steps"],
+                seed=seed,
+                output_path=path,
+                verbose=False,
+            )
         print(
             "RESULT "
             + json.dumps(
                 {
+                    **details,
                     "index": index,
                     "seconds": round(perf_counter() - started, 3),
                     "device": str(mx.default_device()),

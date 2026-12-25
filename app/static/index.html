@@ -17,7 +17,7 @@
     <header>
       <div class="wrap head">
         <div class="brand">
-          <img src="/icon.svg" width="34" height="34" alt="" />SoundBench <small>v0.4</small>
+          <img src="/icon.svg" width="34" height="34" alt="" />SoundBench <small>v0.5</small>
         </div>
         <span class="divider"></span>
         <button id="projects" class="projectBtn" title="切换或新建项目">
@@ -28,6 +28,7 @@
           <button id="cueMode"><i data-i="timeline"></i>事件反查</button>
           <button id="reviewMode"><i data-i="video"></i>视频复听</button>
           <button id="createMode"><i data-i="magic"></i>生成音频</button>
+          <button id="voiceMode"><i data-i="mic"></i>配音台</button>
         </nav>
         <div class="tools">
           <button class="engine" id="engine" title="模型管理">
@@ -101,6 +102,8 @@
               <option value="">全部类型</option>
               <option value="source">生成原声</option>
               <option value="music">背景音乐</option>
+              <option value="voice">角色配音</option>
+              <option value="narration">语音旁白</option>
               <option value="game">游戏成品</option>
               <option value="take">加工候选</option>
               <option value="baseline">基准录音</option>
@@ -134,6 +137,7 @@
             <div class="segments" id="taskChoice" aria-label="生成类型">
               <button id="taskSfx" class="chosen"><i data-i="wave"></i>音效</button>
               <button id="taskMusic"><i data-i="music"></i>背景音乐</button>
+              <button id="taskVoice"><i data-i="mic"></i>配音</button>
             </div>
             <button id="modelsInfo" class="small plain" title="查看模型、来源与本地文件状态">
               本地模型<i data-i="right"></i>

@@ -138,6 +138,10 @@ def validate_record(item, path):
         raise ValueError("缺少本地 WAV 原件")
     text(item["title"], 80)
     text(item["created"])
+    if item.get("type") in ("voice", "narration") or "speech" in item:
+        from .speech_output import validate
+
+        validate(item)
     if "music" in item and not isinstance(item["music"], dict):
         raise ValueError("配乐参数无效")
     for attr in ("model", "revision", "weights_sha256"):
@@ -166,7 +170,16 @@ def provenance(item):
     item["parents"] = parents
     item["refs"] = strings(item.get("refs", []), 500, 1024)
     item.setdefault("type", "source" if item["kind"] == "generated" else "import")
-    if item["type"] not in ("source", "import", "take", "game", "baseline", "music"):
+    if item["type"] not in (
+        "source",
+        "import",
+        "take",
+        "game",
+        "baseline",
+        "music",
+        "voice",
+        "narration",
+    ):
         raise ValueError("未知的用途分类")
 
 

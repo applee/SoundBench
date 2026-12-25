@@ -46,13 +46,15 @@ M=$(./soundbench import ./mix.wav --project 山谷 --title 石块落水 --usage 
 
 - `search` 返回 `total`、`limit`、`offset` 和 `items`，默认每页 50 条，上限 100。`list` 保留原有数组格式，默认收集全部分页。列表不传波形。
 - `--field all` 以空白分词，各词须出现在同一项目视图中。`prompt` 搜原文或实际输入，`tags` 搜分组、角色、动作或标签，`event` 搜事件与片段编号，`path` 搜目标和配方。`id`、`batch`、`sha256`、`revision`、`weights_sha256`、`seed` 与 `prompt_id` 适合精确检索。`prompt_id` 由原文和实际输入共同确定。
-- `--usage` 支持 `source` 生成音效、`music` 背景音乐、`game` 游戏成品、`take` 加工候选、`baseline` 基准录音和 `import` 普通导入。`--kind` 只区分 `generated` 和 `import`。
+- `--usage` 支持 `source` 生成音效、`music` 背景音乐、`voice` 角色配音、`narration` 语音旁白、`game` 游戏成品、`take` 加工候选、`baseline` 基准录音和 `import` 普通导入。`--kind` 只区分 `generated` 和 `import`。
 - 起止时间按秒，淡入淡出按毫秒。默认导出整段。已在“剧场”保存剪辑后，运行 `./soundbench export "$A" --project 剧场 --saved-edit`。命令中的显式参数会覆盖已存值。找不到剪辑就停止，避免误用整段。
 - `./soundbench evidence "$M" 0` 读取关联的第一份已归档文本。支持的序号见详情中的 `archived_refs`，从 0 开始。
 
+- 配音可用 `--character` 精确筛选角色名，`--profile` 指定音色版本 ID，`--scene` 筛选台词用途。按原文或实际读法查找时使用 `--field prompt`。
+
 ## 管理本机模型
 
-`models` 查询用于音频生成的可用型号和项目默认值。`model list` 查询模型库本身，包含翻译模型、安装位置、空间、修订、各安装版本与传输任务。两者均不联网。
+`models` 返回音效和配乐列表 `models`、项目默认值 `defaults` 和独立的语音模型状态 `speech`。`model list` 查询模型库本身，包含翻译模型、安装位置、空间、修订、各安装版本与传输任务。两者均不联网。
 
 ```bash
 ./soundbench model list
@@ -111,6 +113,10 @@ M=$(./soundbench import ./mix.wav --project 山谷 --title 石块落水 --usage 
 
 不指定 `--task` 时为 `sfx`。音效时长 0.3 至 60 秒，背景音乐从 4 秒起，Small Music 最长 120 秒，Medium 最长 380 秒。每批 1 至 8 条。默认等待批次结束。`--no-wait` 立即返回任务 ID。`job ID` 查询单次任务，`wait ID` 继续等待，`cancel ID` 取消未完成部分。超时只结束等待。重启不会自动重跑未完成任务。`retry ID` 只补齐未完成的变体，保留旧记录，新任务从缺失的种子开始。旧工作台的归档任务无法重试。更换权重后需重新核对参数。种子相同也不保证跨模型修订和运行库逐样本相同。
 
+## 角色与旁白
+
+用 `voice list` 查看预设和版本，`voice save` 保存完整音色，`voice plan` 预览读法。`generate --task voice` 和 `generate --task narration` 接受 `--profile` 指定的版本，批次大小为 1–4。时长由朗读内容决定，无需设置时长、步数或英文输入。`voice export` 按素材 ID 输出原声、逐段 WAV、字幕与参数清单。参见[完整命令示例](voice.md)。
+
 ## HTTP
 
 地址默认为 `http://127.0.0.1:8797`。浏览器应从相同来源调用。写操作需要 `X-SoundBench: 1` 和正确的 `Content-Type`。本机脚本建议先读取 `/api/ping`，并把返回的 `instance` 值放入 `X-SoundBench-Instance`。CLI 已做校验。实例检查用于识别工作区，不能当作用户认证。
@@ -127,6 +133,11 @@ M=$(./soundbench import ./mix.wav --project 山谷 --title 石块落水 --usage 
 | `POST /api/project`、`POST /api/update` | `{"name":"剧场"}` 新建项目，按素材 ID 修改共享字段 |
 | `POST /api/annotate` | `id`、`project`、`data`，仅替换提供的项目标注字段 |
 | `POST /api/preview`、`POST /api/export` | `id` 和 `settings`。试听返回 WAV，导出返回路径、摘要与实际设置 |
+| `GET /api/voices?project=Demo` | 当前项目的音色版本、支持的预设、情绪语速相关选项与语音模型状态 |
+| `POST /api/voices/save` | `project`、`name`、`speaker`，可选 `style`、`emotion`、`pace`、`readings` 对象。同名音色另存新版本必须传最新 `previous` ID |
+| `POST /api/voices/preview` | 传 `speaker`、单行 `prompt` 及可选音色设置。返回本机试听缓存地址，不创建任务 |
+| `POST /api/voices/plan` | 与语音生成相同的 `project`、`task`、`profile`、`prompt` 和表演选项。返回原文、实际读法和分段 |
+| `POST /api/voices/export` | `{"id":"素材ID"}`，返回分段包路径、段数和摘要 |
 | `GET /api/models?project=Demo&verify=1` | 支持的模型、本地状态、项目默认值和可选文件校验 |
 | `GET /api/model-manager` | 模型目录、版本、存储和安装任务。只查询本机 |
 | `GET /api/model-manager/jobs/ID`、`GET /api/model-manager/sample/ID` | 安装进度、试音 WAV。试听支持 Range |
@@ -146,6 +157,8 @@ curl --fail --noproxy '*' 'http://127.0.0.1:8797/api/annotate' \
   -d '{"id":"'"$M"'","project":"山谷","data":{"events":[{"clip":"take01","time":1.95,"cue":"stone_in_water","frame":117}]}}'
 ```
 
-生成请求接受 `prompt`，可加 `caption`、`project`、`collection`、`title`、`task`、`model`、`duration`、`count`、`seed`、`steps`。音乐任务还接受 `bpm`、`meter`、`structure`。`GET /api/items` 支持 `model` 过滤，传完整 ID 或已支持的简称。
+生成请求接受 `prompt`，可加 `caption`、`project`、`collection`、`title`、`task`、`model`、`duration`、`count`、`seed`、`steps`。音乐任务还接受 `bpm`、`meter`、`structure`。
+
+[角色配音与语音旁白](voice.md)使用 `task=voice` 或 `task=narration`，传 `project`、音色版本 ID `profile` 和原文 `prompt`。可选 `scene`、`emotion`、`pace`、`direction`、`pause_ms` 和 `split`（`line` 或 `paragraph`）。实际读法由角色词典生成，时长取决于朗读结果，不用传 `caption`、`duration` 或 `steps`。`GET /api/items` 支持按 `character`、`scene`、`profile` 和 `model` 过滤，模型可传完整 ID 或已支持的简称。
 
 字符串查询参数需做 URL 编码。JSON 请求正文通常上限为 32 KiB，批量交付上限为 512 KiB，复听视频与 WAV 使用独立的二进制上传格式。大批历史关系建议使用[迁移清单](migration.md)。

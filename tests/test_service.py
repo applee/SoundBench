@@ -75,9 +75,42 @@ class ServiceTests(WorkspaceTest):
             self.assertEqual(r.status, status, msg=raw[:140])
             return json.loads(raw) if "json" in r.getheader("Content-Type", "") else raw
 
+    def test_speech_authoring_does_not_require_model_download(self):
+        bank = self.cli("voice", "list", "--project", "甲")
+        self.assertEqual(bank["profiles"], [])
+        self.assertFalse(bank["model"]["available"])
+        v = self.cli(
+            "voice",
+            "save",
+            "--project",
+            "甲",
+            "--name",
+            "报幕",
+            "--speaker",
+            "serena",
+            "--reading",
+            "行长=航掌",
+        )
+        script = ("行长来了。", "--profile", v["id"], "--project", "甲", "--task", "narration")
+        plan = self.cli("voice", "plan", *script)
+        self.assertEqual(plan["caption"], "航掌来了。")
+        self.assertEqual(plan["speech"]["scene"], "旁白")
+        self.command("soundbench", "generate", *script, ok=False)
+        self.get(
+            "voices/plan",
+            post=dict(project="乙", profile=v["id"], task="voice", prompt="好！"),
+            status=400,
+        )
+        self.get("voices/export", post=dict(id="../fake"), status=400)
+        self.assertEqual(self.get("model-manager")["jobs"], [])
+        self.assertFalse((self.base / "none").exists())
+        self.command("service", "stop")
+        self.assertEqual(self.cli("voice", "list", "--project", "甲")["profiles"], [v])
+        self.assertEqual(self.get("jobs"), [])
+
     def test_model_manager_explicit_plans_instance_and_local_paths(self):
         report = self.cli("model", "list")
-        self.assertEqual(len(report["models"]), 4)
+        self.assertEqual(len(report["models"]), 5)
         self.assertEqual(report["jobs"], [])
         self.assertFalse(any(r["versions"] for r in report["models"]))
         plan = self.cli("model", "download", "small-sfx", "--activate")

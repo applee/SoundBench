@@ -23,6 +23,7 @@ function filterOptions() {
             .split('/')
             .at(-1)
             .replace('stable-audio-3-', '')
+            .replace('Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit', 'Qwen3-TTS')
             .replace('small-music', 'Small Music')
             .replace('small-sfx', 'Small SFX')
             .replace(/^medium$/, 'Medium')
@@ -68,6 +69,14 @@ function goDesk(page) {
   }
   location.href = '/' + page + '?' + query;
 }
+function voiceStudio(item) {
+  const project = item?.project ?? (mode === 'create' ? $('dest').value : scope === all ? '' : scope);
+  const query = new URLSearchParams({ project });
+  if (item?.speech) query.set('item', item.id);
+  location.href = '/voice?' + query;
+}
+click('voiceMode', () => voiceStudio());
+click('taskVoice', () => voiceStudio());
 click('openMusic', () => goDesk('music'));
 click('openMix', () => goDesk('mix'));
 click('openPack', () => goDesk('delivery'));
@@ -160,6 +169,10 @@ function edit(item) {
         )
         .join('')
     : '';
+  if (item.speech) {
+    $('home').disabled = true;
+    $('home').after('配音保留原音色所属项目，可关联到其他项目。');
+  }
   $('home').onchange = () =>
     body
       .querySelectorAll('#extra input')
@@ -338,7 +351,9 @@ function renderRows() {
         const time =
           mode === 'cue' && it.event_hit ? (it.event_hit === 'bed' ? '环境声' : it.event_hit) : null;
         const info = [
-          time || it.collection || proj(it.view_project),
+          time ||
+            (it.speech ? `${it.speech.profile.name} · ${it.speech.scene}` : it.collection) ||
+            proj(it.view_project),
           it.duration.toFixed(2) + ' s',
           count,
         ].filter(Boolean);
@@ -577,7 +592,7 @@ async function refreshView(force) {
       setMode('create');
       changeTask(params.get('create'));
     }
-    if (params.get('usage') === 'music') $('usage').value = 'music';
+    if (Object.hasOwn(kinds, params.get('usage'))) $('usage').value = params.get('usage');
     const deep = params.get('item');
     $('search').value = params.get('q') || '';
     if (deep && !$('search').value) {

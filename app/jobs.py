@@ -9,7 +9,7 @@ import threading
 import traceback
 from importlib.metadata import version
 
-from . import models
+from . import models, speech
 from .records import BASE, category, key, label, now, numeric, text
 
 
@@ -45,6 +45,41 @@ class Runner:
         threading.Thread(target=self.loop, daemon=True, name="jobs").start()
 
     def submit(self, d):
+        project = category(d.get("project", ""))
+        task_type = d.get("task", "sfx")
+        is_speech = task_type in models.SPEECH.tasks
+        model = models.for_task(self.db, project, task_type, d.get("model"))
+        if is_speech:
+            spec = speech.plan(self.db, d)
+            profile = spec["speech"]["profile"]
+            title = f"{profile['name']} · {label(spec['prompt'])}"
+        else:
+            spec = self._audio(d, task_type, model)
+            title = label(spec["prompt"])
+        task = dict(
+            spec,
+            id=key(),
+            created=now(),
+            base_caption=spec.get("base_caption", spec["caption"]),
+            title=text(d["title"], 70) if d.get("title") else title,
+            count=numeric(d.get("count", 1), 1, 4 if is_speech else 8, "数量", True),
+            seed=numeric(d.get("seed", secrets.randbits(32)), 0, 4294967295, "种子", True),
+            project=project,
+            status="queued",
+            done=0,
+            ids=[],
+            error="",
+            task=task_type,
+            model=model["id"],
+            revision=model["revision"],
+            model_snapshot=model["snapshot"],
+            model_slot=model["slot"],
+            collection=text(d.get("collection", ""), 80, False),
+        )
+        return self._enqueue(task)
+
+    @staticmethod
+    def _audio(d, task_type, model):
         if set(d) - {
             "task",
             "model",
@@ -62,9 +97,6 @@ class Runner:
             "structure",
         }:
             raise ValueError("生成参数无效")
-        project = category(d.get("project", ""))
-        task_type = d.get("task", "sfx")
-        model = models.for_task(self.db, project, task_type, d.get("model"))
         prompt = text(d.get("prompt"))
         music = {}
         is_music = task_type == "music"
@@ -92,31 +124,14 @@ class Runner:
             raise ValueError("只有背景音乐支持节奏和结构")
         base = text(d["caption"], 1600) if d.get("caption") else text(translate_prompt(prompt), 1600)
         caption = music_caption(base, music) if is_music else base
-        task = dict(
-            id=key(),
-            created=now(),
+        return dict(
             prompt=prompt,
             base_caption=base,
             caption=caption,
-            title=text(d["title"], 70) if d.get("title") else label(prompt),
             duration=duration,
-            count=numeric(d.get("count", 1), 1, 8, "数量", True),
-            seed=numeric(d.get("seed", secrets.randbits(32)), 0, 4294967295, "种子", True),
-            steps=numeric(d.get("steps", 8), 1, 32, "步数", True),
-            project=project,
-            status="queued",
-            done=0,
-            ids=[],
-            error="",
-            task=task_type,
             music=music,
-            model=model["id"],
-            revision=model["revision"],
-            model_snapshot=model["snapshot"],
-            model_slot=model["slot"],
-            collection=text(d.get("collection", ""), 80, False),
+            steps=numeric(d.get("steps", 8), 1, 32, "步数", True),
         )
-        return self._enqueue(task)
 
     def retry(self, job_id):
         old = self.lookup(job_id)
@@ -127,6 +142,13 @@ class Runner:
         ):
             raise ValueError("只可重试仍有缺项的中断或取消任务")
         mode = old.get("task", "sfx")
+        if mode in models.SPEECH.tasks:
+            project = old["project"]
+            speech.check_job(
+                old,
+                self.db.registry.pid(project),
+                {p["id"]: p for p in speech.profiles(self.db, project)},
+            )
         model = models.for_task(
             self.db, old["project"], mode, old["model"], slot=old.get("model_slot", models.ORIGINAL)
         )
@@ -147,7 +169,10 @@ class Runner:
                 "steps",
                 "duration",
                 "collection",
+                "speech",
+                "music",
             )
+            if k in old
         }
         task.update(
             id=key(),
@@ -157,7 +182,6 @@ class Runner:
             ids=[],
             error="",
             task=mode,
-            music=old.get("music", {}),
             base_caption=old.get("base_caption", old["caption"]),
             count=old["count"] - old["done"],
             seed=(old["seed"] + old["done"]) % (2**32),
@@ -241,6 +265,11 @@ class Runner:
         for line in p.stdout:
             if line.startswith("JOB_ERROR "):
                 raise RuntimeError(json.loads(line[10:]))
+            if line.startswith("CUE ") and "speech" in j:
+                with self.db.lock:
+                    j["segment"] = int(line[4:])
+                    self.db.touch()
+                continue
             if not line.startswith("RESULT "):
                 print(line, end="", flush=True)
                 continue
@@ -265,19 +294,23 @@ class Runner:
                         caption=j["caption"],
                         project=j["project"],
                         kind="generated",
-                        type="music" if j["task"] == "music" else "source",
+                        type="source" if j["task"] == "sfx" else j["task"],
                         task=j["task"],
-                        music=j["music"],
+                        **(
+                            {"speech": info["speech"]}
+                            if "speech" in j
+                            else {"music": j.get("music", {})}
+                        ),
                         base_caption=j["base_caption"],
                         engine="mlx-audio",
                         weights_sha256=info["weights_sha256"],
                         model_files=info["model_files"],
                         retry_of=j.get("retry_of", ""),
                         seed=(j["seed"] + i) % (2**32),
-                        steps=j["steps"],
+                        steps=j.get("steps"),
                         model=info["model"],
                         revision=info["revision"],
-                        requested_duration=j["duration"],
+                        requested_duration=j.get("duration"),
                         mlx_audio=version("mlx-audio"),
                         elapsed_s=info["seconds"],
                         device=info["device"],
@@ -285,6 +318,7 @@ class Runner:
                         variant=i + 1,
                     ),
                 )
+                j.pop("segment", None)
                 j["ids"].append(item["id"])
                 j["done"] += 1
                 self.db.save_job(j)

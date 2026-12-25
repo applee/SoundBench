@@ -9,8 +9,8 @@ from importlib.util import find_spec
 from platform import machine, system
 
 from .config import MODELS
-from .model_catalog import AUDIO_CORE, AUX, builtin
-from .model_store import ORIGINAL, Store, file_in, release_for
+from .model_catalog import AUDIO_CORE, AUX, TTS, builtin, directory_name
+from .model_store import ORIGINAL, Store, check_contents, file_in, release_for
 from .production import fingerprint, folder, seal, unseal
 from .records import category, digest, read_json, safe_path
 
@@ -50,6 +50,30 @@ class StableAudio:
         return load(path, strict=True)
 
 
+@dataclass(frozen=True)
+class CustomVoice:
+    slug: str = TTS
+    name: str = "Qwen3-TTS 1.7B CustomVoice · 8bit"
+    tasks: tuple[str, ...] = ("voice", "narration")
+
+    @property
+    def directory(self):
+        return directory_name(self.slug)
+
+    @property
+    def id(self):
+        return builtin(self.slug).repo
+
+    def load(self, slot=None):
+        from mlx_audio.tts.utils import load_model
+
+        path = Store(MODELS).path(self.slug, slot)
+        if not path.is_dir():
+            raise ValueError("请连接本地语音模型目录")
+        return load_model(path, strict=True)
+
+
+SPEECH = CustomVoice()
 REGISTRY = (
     StableAudio("medium", "Stable Audio 3 Medium", TASKS, 380),
     StableAudio("small-sfx", "Stable Audio 3 Small SFX", (SFX,), 120),
@@ -58,7 +82,7 @@ REGISTRY = (
 
 
 def resolve(value):
-    for model in REGISTRY:
+    for model in (*REGISTRY, SPEECH):
         if value in (model.slug, model.id, model.directory):
             return model
     raise ValueError("未知模型，请使用 models 列出的标识")
@@ -98,6 +122,23 @@ def _manifest(model, path):
 
 def validate_config(model, path):
     cfg = read_json(path)
+    if model.slug == TTS:
+        from .speech import SPEAKERS
+
+        if not (
+            isinstance(cfg, dict)
+            and cfg.get("model_type") == "qwen3_tts"
+            and cfg.get("tts_model_type") == "custom_voice"
+            and cfg.get("tts_model_size") == "1b7"
+            and cfg.get("tokenizer_type") == "qwen3_tts_tokenizer_12hz"
+            and isinstance(cfg.get("quantization"), dict)
+            and cfg["quantization"].get("bits") == 8
+            and isinstance(cfg.get("talker_config"), dict)
+            and isinstance(cfg["talker_config"].get("spk_id"), dict)
+            and set(SPEAKERS) <= cfg["talker_config"]["spk_id"].keys()
+        ):
+            raise ValueError("请选择完整的 Qwen3-TTS 1.7B CustomVoice 8bit 模型")
+        return
     if (
         not isinstance(cfg, dict)
         or cfg.get("model_type") != "stable_audio_3"
@@ -117,8 +158,8 @@ def inspect(value, *, verify=False, slot=None):
         slug=model.slug,
         name=model.name,
         tasks=list(model.tasks),
-        max_seconds=model.max_seconds,
-        limits={t: (60 if t == SFX else model.max_seconds) for t in model.tasks},
+        max_seconds=getattr(model, "max_seconds", None),
+        limits={t: (60 if t == SFX else model.max_seconds) for t in model.tasks if t in TASKS},
         engine="mlx-audio",
         available=False,
         verified=False,
@@ -139,6 +180,15 @@ def inspect(value, *, verify=False, slot=None):
         inputs = FILES
         if current != ORIGINAL:
             release_for(path, model.slug, manifest)
+            inputs = tuple(expected)
+        elif model.slug == TTS:
+            # A manually placed TTS directory has no legacy unpinned variants.
+            pkg = builtin(TTS)
+            if manifest and manifest["sha"] != pkg.revision:
+                raise ValueError("请通过模型管理安装此语音修订")
+            check_contents(path, pkg)
+            info["revision"] = pkg.revision
+            expected = {f.path: {"size": f.size, "lfs": {"sha256": f.sha256}} for f in pkg.files}
             inputs = tuple(expected)
         for rel in inputs:
             p = file_in(path, rel)
@@ -209,6 +259,7 @@ def inventory(db, project, *, verify=False):
     return dict(
         project=project,
         models=rows,
+        speech=inspect(TTS, verify=verify),
         defaults=defaults,
         preferences=chosen,
         translation=translation_available(),
@@ -241,8 +292,11 @@ def set_default(db, data):
 
 
 def for_task(db, project, task, value=None, *, slot=None):
-    if task not in TASKS:
-        raise ValueError("选择音效或背景音乐")
+    if task in SPEECH.tasks:
+        if value is None:
+            value = TTS
+    elif task not in TASKS:
+        raise ValueError("请选择音效、背景音乐、角色配音或旁白")
     if value is None:
         value = inventory(db, project)["defaults"][task]
     info = inspect(value, slot=slot)
