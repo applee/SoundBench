@@ -21,6 +21,8 @@ from . import (
     speech_output,
     voice_assessment,
     voice_batches,
+    voice_edit,
+    voice_mix,
     voice_refs,
 )
 from .config import HOME, exclusive_workspace, outside_code, require_workspace
@@ -126,6 +128,8 @@ def verify(db):
     voice_errors.extend(batch_errors)
     assessment_errors, assessments = voice_assessment.verify(db)
     voice_errors.extend(assessment_errors)
+    mix_errors, voice_mixes = voice_mix.verify(db)
+    voice_errors.extend(mix_errors)
     errors = (
         db.warnings[:]
         + db.production.verify()
@@ -167,6 +171,11 @@ def verify(db):
             try:
                 pid = db.registry.pid(job["project"])
                 speech.check_job(job, pid, profiles[pid])
+                if "retake" in job:
+                    voice_edit.locked(db.root, job, job["speech"])
+                    for uid in job["ids"]:
+                        if db.get(uid).get("batch") != job["id"]:
+                            raise ValueError("重录归属有误")
                 if "audition" in job and "voice_batch" not in job:
                     for index, uid in enumerate(job["ids"]):
                         item = db.get(uid)
@@ -180,6 +189,10 @@ def verify(db):
     for asset, item in db.items.items():
         if "speech" in item:
             profile = item["speech"]["profile"]
+            try:
+                voice_edit.verify(db, item)
+            except (ValueError, KeyError, TypeError, IndexError, AttributeError, OSError) as exc:
+                errors.append(f"{asset} 配音编辑异常 · {exc}")
             if "performance" in item["speech"] or "beats" in item["speech"]:
                 try:
                     voice_refs.for_render(db.root, item["speech"])
@@ -235,6 +248,7 @@ def verify(db):
         voice_batches=batches,
         voice_deliveries=deliveries,
         voice_assessments=assessments,
+        voice_mixes=voice_mixes,
         fts5=db.index.fts,
     )
 

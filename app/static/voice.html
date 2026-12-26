@@ -18,6 +18,9 @@
     <script defer src="/voice_assessment.js"></script>
     <script defer src="/voice_sources.js"></script>
     <script defer src="/voice_batch.js"></script>
+    <link rel="stylesheet" href="/voice_edit.css" />
+    <script defer src="/voice_edit.js"></script>
+    <script defer src="/voice_mix.js"></script>
     <script defer src="/voice_takes.js"></script>
     <script defer src="/voice.js"></script>
   </head>
@@ -25,7 +28,7 @@
     <header>
       <div class="voiceWrap voiceBar">
         <a class="brand" href="/"
-          ><img src="/icon.svg" width="34" height="34" alt="" />SoundBench <small>v0.8</small></a
+          ><img src="/icon.svg" width="34" height="34" alt="" />SoundBench <small>v0.9</small></a
         >
         <span class="divider"></span>
         <h1>配音台</h1>
@@ -148,13 +151,8 @@
               ><button class="plain small" id="directToggle" aria-pressed="false">分句表演</button>
             </div>
             <div class="directorModes">
-              <label id="protectionField"
-                >声线保护<select id="protection">
-                  <option value="natural">自然表演</option>
-                  <option value="balanced">均衡表演</option>
-                  <option value="identity">声线优先</option>
-                </select></label
-              >
+              <label id="protectionField">声线策略<select id="protection"></select></label>
+              <label id="contrastField">同种子对照档<select id="contrast"></select></label>
               <label id="autoField"
                 >录制方式<select id="autoMode">
                   <option value="manual">手动指定数量</option>
@@ -175,7 +173,7 @@
               <div id="beatCards"></div>
               <details id="directions">
                 <summary>角色表演预设</summary>
-                <p class="hint">按角色版本保存样声、声线策略和停顿。换台词后请重新指定重音。</p>
+                <p class="hint">按角色版本保存样声、首选档、对照档和停顿。换台词后请重新指定重音。</p>
                 <div class="presetRow">
                   <select id="presetList" aria-label="已有预设"></select
                   ><button id="applyDirection" class="soft small">使用预设</button>
@@ -266,6 +264,8 @@
       <option value="悲伤"></option>
       <option value="庄重"></option>
     </datalist>
+    <dialog class="vWorkshop" id="editDialog" aria-labelledby="editTitle"></dialog>
+    <dialog class="vWorkshop" id="mixDialog" aria-labelledby="mixTitle"></dialog>
     <dialog id="blindDialog" aria-labelledby="blindTitle"></dialog>
     <audio id="listen" preload="none"></audio>
     <dialog id="modal" aria-labelledby="modalTitle">

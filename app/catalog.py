@@ -13,7 +13,7 @@ from itertools import pairwise
 from .records import directory, key, numeric, safe_path, text
 from .speech import search_terms
 
-VERSION = 10
+VERSION = 11
 HAN = re.compile(r"[\u3400-\u9fff\uf900-\ufaff]")
 DDL = """
 CREATE TABLE assets (
@@ -295,6 +295,9 @@ class Catalog:
             raise ValueError("未知的搜索字段或排序方式")
         term = norm(text(q, 1024, False))
         conditions, params = [], []
+        if usage == "background":
+            conditions.append("a.type NOT IN ('voice','narration')")
+            usage = ""
         for column, value in (
             ("d.project", project),
             ("d.collection", collection or None),

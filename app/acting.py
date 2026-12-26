@@ -5,8 +5,9 @@ import re
 from . import pronunciation
 from .production import as_record, fingerprint, folder, seal, unseal
 from .records import category, ident, numeric, safe_path, text
+from .voice_modes import PROTECTION
+from .voice_modes import WEIGHTS as WEIGHTS
 
-PROTECTION = {"natural": "自然表演", "balanced": "均衡表演", "identity": "声线优先"}
 MAX_BEATS = 8
 
 
@@ -35,7 +36,20 @@ def protection(data):
         raise ValueError("请选择支持的声线保护策略")
     if "performance" not in data and mode != "natural":
         raise ValueError("声线保护需要同一角色版本的表演样声")
+    if "contrast" in data:
+        other = data["contrast"]
+        if (
+            "performance" not in data
+            or not isinstance(other, str)
+            or other not in PROTECTION
+            or other == mode
+        ):
+            raise ValueError("对照档需要表演样声，且与首选档不同")
     return mode
+
+
+def paired(meta):
+    return any("contrast" in b for b in meta.get("beats", [meta]))
 
 
 def _spoken(raw, words, stress):
@@ -78,6 +92,7 @@ def direct(profile, data, prompt, hints, pause):
             "stress",
             "performance",
             "protection",
+            "contrast",
             "pause_ms",
         }:
             raise ValueError("分句设置无效")
@@ -105,6 +120,8 @@ def direct(profile, data, prompt, hints, pause):
             guide = b["performance"]
             validate_guide(profile, guide, guide.get("emotion") if isinstance(guide, dict) else "")
             setting["performance"] = guide
+        if "contrast" in b:
+            setting["contrast"] = b["contrast"]
         parts.append(setting)
         spoken = _spoken(raw, words, stress)
         if not any(c.isalnum() for c in spoken) or len(spoken) > 90:
@@ -138,11 +155,17 @@ def save(db, data):
     project = category(data.get("project", ""))
     with db.lock:
         request = {k: v for k, v in data.items() if k != "name"}
-        meta = speech.plan(db, dict(request, task="voice"))["speech"]
+        beats = request.get("beats")
+        pair = isinstance(beats, list) and any(isinstance(b, dict) and "contrast" in b for b in beats)
+        meta = speech.plan(db, dict(request, task="voice", audition=pair))["speech"]
         if "beats" not in meta:
             raise ValueError("请先安排分句表演")
         steps = [
-            {k: v for k, v in beat.items() if k in ("performance", "protection", "pause_ms")}
+            {
+                k: v
+                for k, v in beat.items()
+                if k in ("performance", "protection", "contrast", "pause_ms")
+            }
             for beat in meta["beats"]
         ]
         preset = dict(

@@ -17,6 +17,7 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 from .config import HOME, MODELS, instance
 from .config import URL as SERVICE_URL
 from .records import ident
+from .voice_modes import PROTECTION
 
 ROOT = Path(__file__).resolve().parents[1]
 URL = SERVICE_URL + "api/"
@@ -237,6 +238,35 @@ def add_model_commands(commands):
 
 def voice_command(args):
     op = args.operation
+    if op == "mix":
+        return request(
+            "voices/mix",
+            options(
+                args, "project", "id", "layers", "name", "voice_db", "voice_at_ms", "duck_db", "tail_ms"
+            ),
+        )
+    if op == "mixes":
+        return request("voices/mixes?" + urlencode(options(args, "project", "id")))
+    if op in ("editor", "compose", "retake"):
+        fields = {
+            "editor": (),
+            "compose": ("title", "parts"),
+            "retake": (
+                "part",
+                "performance",
+                "stress",
+                "protection",
+                "contrast",
+                "seed",
+                "title",
+                "count",
+                "collection",
+            ),
+        }
+        result = request("voices/" + op, options(args, "project", "id", *fields[op]))
+        if op == "retake" and not args.no_wait:
+            return wait_for(result, args.timeout)
+        return result
     if op == "assess":
         return request(
             "voices/assess", options(args, "project", "item", "batch", "guides", "saved"), timeout=660
@@ -297,6 +327,7 @@ def voice_command(args):
                 "pronunciation",
                 "performance",
                 "protection",
+                "contrast",
                 "beats",
                 "audition",
                 "pause_ms",
@@ -321,9 +352,8 @@ def add_line_options(cmd):
     cmd.add_argument("--emotion", help="本次情绪，默认沿用音色")
     cmd.add_argument("--pace", choices=("自然", "从容", "急促"), help="语速表演指令")
     cmd.add_argument("--direction", help="本次的补充表演指令")
-    cmd.add_argument(
-        "--protection", choices=("natural", "balanced", "identity"), help="自然表演、均衡表演或声线优先"
-    )
+    cmd.add_argument("--protection", choices=tuple(PROTECTION), help="首选声线策略")
+    cmd.add_argument("--contrast", choices=tuple(PROTECTION), help="智能候选第二档，使用相同种子")
     cmd.add_argument(
         "--beats",
         type=json.loads,
@@ -343,6 +373,47 @@ def add_voice_commands(commands):
     subs = group.add_subparsers(dest="operation", required=True)
     subs.add_parser("list", help="查看预设音色和已保存版本").add_argument("--project", default="")
     subs.add_parser("export", help="打包原声、分段、字幕和清单到项目目录").add_argument("id")
+    for name, help_text in [
+        ("mix", "叠加音效和配乐，保存五种对齐的试听版本"),
+        ("mixes", "列出本句混音试听记录"),
+    ]:
+        mix = subs.add_parser(name, help=help_text)
+        mix.add_argument("id", help="配音 ID")
+        mix.add_argument("--project", default="")
+        if name == "mix":
+            mix.add_argument("--name")
+            mix.add_argument(
+                "--layers", type=json.loads, required=True, help="音效与配乐轨道的 JSON 数组"
+            )
+            mix.add_argument("--voice-db", type=float, help="人声增益")
+            mix.add_argument("--voice-at-ms", type=int, help="人声起点")
+            mix.add_argument("--tail-ms", type=int, help="尾声长度")
+            mix.add_argument("--duck-db", type=float, help="说话时压低背景的分贝数")
+    for op, title in [
+        ("editor", "查看分段候选和可缩短停顿"),
+        ("compose", "组合片段并另存"),
+        ("retake", "仅重录指定分句"),
+    ]:
+        edit = subs.add_parser(op, help=title)
+        edit.add_argument("id", help="分句录音 ID")
+        edit.add_argument("--project", default="")
+        if op != "editor":
+            edit.add_argument("--title")
+        if op == "compose":
+            edit.add_argument(
+                "--parts", type=json.loads, required=True, help="按顺序提供来源和停顿编辑 JSON 数组"
+            )
+        if op == "retake":
+            edit.add_argument("--part", type=int, required=True, help="从 1 计数的段号")
+            edit.add_argument("--stress", help="重音词，空串清除")
+            edit.add_argument("--performance", help="排练样声 ID，空串切回原声")
+            edit.add_argument("--protection", choices=tuple(PROTECTION))
+            edit.add_argument("--contrast", choices=tuple(PROTECTION), help="开启同种子的第二档对照")
+            edit.add_argument("--seed", type=int)
+            edit.add_argument("--count", type=int)
+            edit.add_argument("--collection")
+            edit.add_argument("--no-wait", action="store_true")
+            edit.add_argument("--timeout", type=int, default=900)
     save = subs.add_parser("save", help="创建角色或另存完整的新版本")
     save.add_argument("--name", required=True)
     kind = save.add_mutually_exclusive_group(required=True)
@@ -570,6 +641,7 @@ def run(args):
                 "pronunciation",
                 "performance",
                 "protection",
+                "contrast",
                 "beats",
                 "audition",
                 "scene",

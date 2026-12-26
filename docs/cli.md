@@ -117,11 +117,14 @@ M=$(./soundbench import ./mix.wav --project 山谷 --title 石块落水 --usage 
 
 用 `voice list` 查看预设、项目样声和版本，`voice save` 保存完整音色，`voice plan` 预览读法。`generate --task voice` 和 `generate --task narration` 接受 `--profile` 指定的版本，批次大小为 1–4。时长由朗读内容决定，无需设置时长、步数或英文输入。`voice export` 按素材 ID 输出原声、逐段 WAV、字幕与参数清单。`voice design` 生成样声，`voice reference` 保存有权使用的本项目原件和逐字稿，`voice save --reference` 绑定样声。`voice batch` 预检剧本，带 `--apply` 提交。`voice batches`、`status`、`cancel`、`retry` 和 `deliver` 用于批次管理和选版。参见[完整命令示例](voice.md)。
 
-- `voice list` 还会返回 `performances`、`rehearsals`、`directions`、`protection`、`max_beats` 和 `polyphones`。用 `voice rehearse --profile 版本ID --emotion 紧迫 --project 海港` 排练。自定义情绪请附上单段示范台词。
+- `voice list` 还会返回 `performances`、`rehearsals`、`directions`、`protection`、`weights`、`max_beats` 和 `polyphones`。用 `voice rehearse --profile 版本ID --emotion 紧迫 --project 海港` 排练。自定义情绪请附上单段示范台词。
 - `voice plan` 和 `generate` 可传 `--pronunciation '重#1=zhong4;重#2=chong2'`。固定角色用 `--performance 表演样声ID` 或唯一的 `--emotion 情绪名` 选定排练。
-- `voice plan` 与 `generate` 同时支持 `--protection natural|balanced|identity` 和 `--beats 'JSON数组'`。整句表演用 `--performance`，分句表演把样声 ID 和策略放到各段内。选择 `--audition` 时初始数量必须为 2 或省略。详见[分句表演](voice.md#分句表演)。
+- `voice plan` 与 `generate` 同时支持 `--protection natural|identity|steady|balanced|forward|open` 和 `--beats 'JSON数组'`。整句表演用 `--performance`，分句表演把样声 ID 和策略放到各段内。选择 `--audition` 时初始数量必须为 2 或省略。再加 `--contrast 策略` 可让每对候选使用相同种子。详见[分句表演](voice.md#分句表演)。
 - `voice assess --project 海港 --guide 样声ID` 检查同项目的排练样声，可重复指定 `--guide`。默认不会主动检查所有排练。
 - `voice assess --project 海港 --item 素材ID` 对比一条录音。换成 `--batch 批次ID` 对比整个已完成批次。加 `--saved` 只查询缓存，无结果时 `report` 为空。
+
+- `voice editor ID` 查看同句录音、分段波形及可缩短的近静音。`voice retake ID --part 2` 只重录第二段，`--contrast` 会自动开启两档对照。`voice compose ID --parts JSON数组` 另存组合。以上命令均在原项目中使用 `--project`。
+- `voice mix ID --project 海港 --layers JSON数组` 同时保存五种试听结果，`voice mixes ID --project 海港` 查看本句记录。参见[混音示例](voice.md#战场混音)。
 
 ## HTTP
 
@@ -141,6 +144,12 @@ M=$(./soundbench import ./mix.wav --project 山谷 --title 石块落水 --usage 
 | `POST /api/preview`、`POST /api/export` | `id` 和 `settings`。试听返回 WAV，导出返回路径、摘要与实际设置 |
 | `GET /api/voices?project=Demo` | 本项目音色、样声、排练、表演预设、声线策略、分句上限与语音模型状态 |
 | `POST /api/voices/rehearse` | `project`、`profile`、`emotion`，可选 `seed`、`prompt`。返回表演样声记录，仍通过样声接口试听 |
+| `POST /api/voices/editor` | `project`、`id`。返回 `candidates` 和 `segments`，其中 `pauses` 按本段内采样帧计，`max_ms` 为最多可缩短毫秒数 |
+| `POST /api/voices/retake` | `project`、`id`、从 1 开始的 `part`。可选 `performance`、`stress`、`protection`、`contrast`、`seed`、`collection`、`title`、`count`。返回录制任务 |
+| `POST /api/voices/compose/preview`、`POST /api/voices/compose` | `project`、`id`、`parts`、可选 `title`。每段含 `source`，可选 `pause_ms`、`cuts`。每处缩短由从 0 开始的 `index` 和正整数 `remove_ms` 指定。预览返回 WAV，保存返回独立素材 |
+| `POST /api/voices/mix/preview`、`POST /api/voices/mix` | `project`、`id`、`layers`，可选 `name`、`voice_at_ms`、`tail_ms`、`voice_db`、`duck_db`。预览可指定 `mode`，返回 WAV。保存返回版本、配方、摘要和统计 |
+| `GET /api/voices/mixes?project=项目名` | 项目试听记录，加 `id=素材ID` 只看本句 |
+| `GET /api/voices/mixes/版本ID?project=项目名&mode=mix` | 下载已校验的对齐 WAV。`mode` 可选 `dry`、`bed`、`direct`、`mix`、`mono`，默认 `mix` |
 | `POST /api/voices/assess` | `project` 和 `item`、`batch`、`guides` 三选一。`guides` 是 1–128 个不重复的排练 ID 组成的数组。`saved=true` 只读查询。返回 `cached` 和 `report` |
 | `POST /api/voices/design` | `project`、`label`、`style`、`prompt`，可选 `seed`。返回含 ID 的原创样声记录 |
 | `POST /api/voices/reference` | `project`、`item`、`label`、`prompt`（逐字稿）、`rights`（授权记录）和布尔值 `consent=true` |
@@ -181,6 +190,10 @@ curl --fail --noproxy '*' 'http://127.0.0.1:8797/api/annotate' \
 
 字符串查询参数需做 URL 编码。JSON 请求正文通常上限为 32 KiB，批量交付上限为 512 KiB，复听视频与 WAV 使用独立的二进制上传格式。大批历史关系建议使用[迁移清单](migration.md)。
 
-固定角色可选 `protection`（默认 `natural`），或为单行角色对白传入 `beats`，每段有 `text`，可带 `pause_ms`、`performance`（样声 ID）、`protection` 和 `stress`。表演预设的 `steps` 用于界面复用，重新提交时只传 `performance.id`，不要传服务端样声对象。`audition=true` 时，录制有排练样声的固定角色对白。任务从 2 版开始，发现风险时 `count` 会增至 4。按任务状态判断结束，勿假定首个 `count` 永远不变。`GET /api/jobs/ID` 中，`ids` 只含本次任务的结果，单条智能候选的 `audition_ids` 还包括关联的中断、补录任务。批量候选从批次的 `rows[].ids` 读取。
+固定角色可选 `protection`（默认 `natural`），或为单行角色对白传入 `beats`，每段有 `text`，可带 `pause_ms`、`performance`（样声 ID）、`protection`、`contrast` 和 `stress`。表演预设的 `steps` 用于界面复用，重新提交时只传 `performance.id`，不要传服务端样声对象。`audition=true` 时，录制有排练样声的固定角色对白。任务从 2 版开始，发现风险时 `count` 会增至 4。按任务状态判断结束，勿假定首个 `count` 永远不变。`GET /api/jobs/ID` 中，`ids` 只含本次任务的结果，单条智能候选的 `audition_ids` 还包括关联的中断、补录任务。批量候选从批次的 `rows[].ids` 读取。
 
 `speech.beats` 保留每段实际采用的样声记录与设置，`speech.segments` 记录每段采样帧边界。`speech.screening` 只随智能候选产生，存放录制时的比较结果和从零计数的候选序号。事后评估返回单独的项目报告。分段报告的 `rows[].segments` 会保留每段范围、结论与可用的分数。
+
+`speech.edit` 记录编辑方式、基准素材及摘要。重录写入 `part`，组合写入每段 `source`、`pause_ms` 和 `cuts`。组合没有单一的录制种子，请使用 `speech.segments[].seed`。批次的 `rows[].ids` 仅含原录制候选，可选的 `rows[].edits` 列出该行的重录与组合。交付 `choices` 接受两者中的素材 ID。
+
+`GET /api/items?usage=background` 排除配音、旁白。背景轨道传素材 `id`、`role`（`music` 或 `effect`），可加 `gain_db`（−48 至 12）、`at_ms` 和 `start_ms`。毫秒字段均为非负整数。人声增益为 −24 至 12 dB，避让为 0 至 24 dB。人声起点与尾声各最多 10 秒，试听总长最多 30 秒。`stats` 中的 `direct_margin_db` 和 `mix_margin_db` 是人声活跃窗口内人声相对背景的能量差，无可测叠加时为 `null`。`direct_louder_pct`、`mix_louder_pct` 是背景能量更高的活跃窗口比例。

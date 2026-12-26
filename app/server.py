@@ -12,7 +12,17 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import acting, dsp, models, speech, speech_output, voice_batches, voice_refs
+from . import (
+    acting,
+    dsp,
+    models,
+    speech,
+    speech_output,
+    voice_batches,
+    voice_edit,
+    voice_mix,
+    voice_refs,
+)
 from .config import HOME, HOST, PORT, RELEASE, exclusive_workspace, instance, model_info
 from .jobs import Runner, translate_prompt
 from .model_manager import Manager
@@ -24,6 +34,9 @@ ADDRESS = ("127.0.0.1", PORT)
 FILES = {
     "/": ("index.html", "text/html"),
     "/voice": ("voice.html", "text/html"),
+    "/voice_edit.js": ("voice_edit.js", "text/javascript"),
+    "/voice_mix.js": ("voice_mix.js", "text/javascript"),
+    "/voice_edit.css": ("voice_edit.css", "text/css"),
     "/voice_director.js": ("voice_director.js", "text/javascript"),
     "/voice_blind.js": ("voice_blind.js", "text/javascript"),
     "/voice_director.css": ("voice_director.css", "text/css"),
@@ -165,6 +178,18 @@ class Handler(BaseHTTPRequestHandler):
             if route.startswith("/api/model-manager/jobs/"):
                 uid = ident(route.removeprefix("/api/model-manager/jobs/"))
                 return self.send_data(self.server.manager.transfers.get(uid))
+            if route == "/api/voices/mixes":
+                return self.send_data(voice_mix.history(db, arg("project"), arg("id") or None))
+            if route.startswith("/api/voices/mixes/"):
+                return self.media(
+                    voice_mix.media(
+                        db,
+                        arg("project"),
+                        route.removeprefix("/api/voices/mixes/"),
+                        arg("mode") or "mix",
+                    ),
+                    "audio/wav",
+                )
             if route.startswith("/api/voices/reference/"):
                 return self.media(
                     voice_refs.audio(db, arg("project"), route.removeprefix("/api/voices/reference/")),
@@ -343,6 +368,18 @@ class Handler(BaseHTTPRequestHandler):
                         db, data.get("project", ""), data.get("id"), data.get("choices", {})
                     )
                 )
+            if route == "/api/voices/mix":
+                return self.send_data(voice_mix.save(db, data))
+            if route == "/api/voices/mix/preview":
+                return self.send_data(voice_mix.preview(db, data, data.pop("mode", "mix")), "audio/wav")
+            if route == "/api/voices/editor":
+                return self.send_data(voice_edit.editor(db, data))
+            if route == "/api/voices/retake":
+                return self.send_data(voice_edit.retake(runner, data))
+            if route == "/api/voices/compose":
+                return self.send_data(voice_edit.compose(db, data))
+            if route == "/api/voices/compose/preview":
+                return self.send_data(voice_edit.compose(db, data, preview=True), "audio/wav")
             if route == "/api/voices/directions":
                 return self.send_data(acting.save(db, data))
             if route == "/api/voices/assess":

@@ -9,6 +9,8 @@ import wave
 
 import numpy as np
 
+from .voice_modes import WEIGHTS
+
 
 class SpeakerView:
     def __init__(self, model, original, mode):
@@ -34,8 +36,9 @@ class SpeakerView:
         def norm(x):
             return ((x * x).sum()) ** 0.5
 
-        mixed = 0.75 * self.original + 0.25 * guide
-        return mixed * ((0.75 * norm(self.original) + 0.25 * norm(guide)) / (norm(mixed) + 1e-12))
+        w = WEIGHTS[self.mode]
+        mixed = (1 - w) * self.original + w * guide
+        return mixed * (((1 - w) * norm(self.original) + w * norm(guide)) / (norm(mixed) + 1e-12))
 
     def generate(self, **options):
         yield from self.model.generate.__func__(self, **options)

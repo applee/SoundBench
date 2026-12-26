@@ -20,6 +20,7 @@ const scriptFields = [
   'pronunciation',
   'performance',
   'protection',
+  'contrast',
   'autoMode',
   'directorData',
   'scene',
@@ -201,6 +202,7 @@ function blankScript() {
     pronunciation: '',
     performance: '',
     protection: 'natural',
+    contrast: '',
     autoMode: 'manual',
     directorData: '',
     takeName: '',
@@ -244,6 +246,8 @@ async function loadProject(name, id, item) {
   }
   if (request !== bankRequest) return;
   bank = next;
+  $('protection').innerHTML = strategyChoices();
+  $('contrast').innerHTML = strategyChoices(true);
   actor = null;
   project = name;
   $('newVoice').disabled = $('designVoice').disabled = $('batchOpen').disabled = false;
@@ -531,6 +535,7 @@ for (const id of [
   'pronunciation',
   'performance',
   'protection',
+  'contrast',
   'autoMode',
   'directorData',
   'scene',
@@ -564,8 +569,8 @@ function follow(job) {
   const refresh = async (current) => {
     if (token !== jobRequest) return;
     const active = busyJob(current);
-    const n = current.speech.segments.length;
-    const done = current.done * n + (current.segment ? current.segment - 1 : 0);
+    const n = current.retake ? 1 : current.speech.segments.length;
+    const done = current.done * n + (current.segment && !current.retake ? current.segment - 1 : 0);
     const label =
       current.status === 'queued'
         ? '排队中'
@@ -577,8 +582,8 @@ function follow(job) {
     const canRetry = !active && current.done < current.count && current.status !== 'done';
     $('progressBox').hidden = current.status === 'done';
     $('progressBox').innerHTML =
-      `<div class="vLine"><span>${label} · ${esc(current.speech.profile.name)} · ${current.done} / ${current.count}
-     ${active && current.segment ? ` · 第 ${current.segment} / ${n} 段` : ''}</span>
+      `<div class="vLine"><span>${label} · ${current.retake ? `重录第 ${current.retake.part} 段 · ` : ''}${esc(current.speech.profile.name)} · ${current.done} / ${current.count}
+     ${active && current.segment && !current.retake ? ` · 第 ${current.segment} / ${n} 段` : ''}</span>
      ${active || canRetry ? `<button id="jobAction" class="soft small">${active ? '取消' : '补生成'}</button>` : ''}</div>
      ${active ? `<progress max="${current.count * n}" value="${done}"></progress>` : ''}
      ${current.error ? `<div class="error">${esc(current.error)}</div>` : ''}`;
@@ -644,7 +649,7 @@ click('synthesize', async () => {
   }
 });
 document.addEventListener('keydown', (e) => {
-  if (!panel.open && !$('blindDialog').open && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+  if (!document.querySelector('dialog[open]') && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
     e.preventDefault();
     $('synthesize').click();
   }

@@ -45,13 +45,25 @@ function showResult(item) {
     ${item.caption !== item.prompt ? '<div class="readAloud">送入模型 · ' + esc(item.caption) + '</div>' : ''}
     ${p.reference && (s.beats || s.performance) ? '<div class="takeStrategy">' + (s.beats ? s.beats.map((b, i) => esc(pad(i + 1) + ' · ' + directionLabel(b))).join('<br>') : esc(directionLabel(s))) + '</div>' : ''}
     ${s.screening ? '<p class="guideVerdict ' + (needsListening(s.screening) || s.screening.segments?.some(needsListening) ? 'warn' : '') + '">录制时初筛 · ' + esc(assessmentSummary(s.screening)) + '</p>' : ''}
+    <div class="resultTools" id="blindSlot"></div>
+    ${
+      item.project === project
+        ? `<div class="resultTools">
+    ${p.reference && item.task === 'voice' && s.beats ? '<button class="soft" id="editTake">' + icon('timeline') + '片段编辑</button>' : ''}
+    ${item.duration <= 30 ? '<button class="soft" id="mixTake">' + icon('sliders') + '战场混音</button>' : ''}</div>`
+        : ''
+    }
+    ${p.reference && !s.beats && item.task === 'voice' ? '<p class="hint">使用分句表演录制后，可单段重录和组合。</p>' : ''}
+    <div id="editLineage"></div>
     <div id="takeAssessment"></div>
-    <div id="blindSlot"></div>
     <div class="voiceActions"><button class="soft" id="useTake">${icon('reuse')}复用</button><button id="bundle" class="soft">${icon('pack')}分段导出</button>
     <div class="spacer"></div><a id="libraryTake" href="/?${esc(library)}">素材详情 ${icon('right')}</a></div>`;
   if (p.reference && item.project === project)
     mountAssessment($('takeAssessment'), { item: item.id, project });
   mountTakeBlind($('blindSlot'), item);
+  if (s.edit && item.project === project) showOrigin($('editLineage'), item);
+  if ($('editTake')) click('editTake', () => openEdit(item));
+  if ($('mixTake')) click('mixTake', () => openVoiceMix(item));
   takeAudio.src = '/api/audio/' + item.id;
   takeAudio.preload = 'metadata';
   click('listenToggle', async () => {
@@ -114,6 +126,7 @@ async function reuseTake(item) {
     performance: s.performance?.id || '',
     directorData: s.beats ? JSON.stringify(s.beats.map(editableBeat)) : '',
     protection: s.protection || 'natural',
+    contrast: s.contrast || '',
     autoMode: 'manual',
     scene: narration() ? bank.scenes[0] : s.scene,
     split: s.split || 'line',

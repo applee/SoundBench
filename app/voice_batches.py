@@ -10,7 +10,7 @@ import unicodedata
 from collections import defaultdict
 from zipfile import ZipFile
 
-from . import acting, audition, models, speech, speech_output, voice_refs
+from . import acting, audition, models, speech, speech_output, voice_edit, voice_refs
 from .production import as_record, fingerprint, folder, publish, seal, subdirs, unseal
 from .records import category, digest, ident, key, numeric, safe_path, text
 
@@ -37,6 +37,7 @@ ALIASES = {
     "分段": "split",
     "分句表演": "beats",
     "声线保护": "protection",
+    "对照档": "contrast",
     "智能候选": "audition",
 }
 ALLOWED = set(ALIASES.values()) | {"profile"}
@@ -153,12 +154,11 @@ def _line(row, project, cast, seen, checked, db):
             args["beats"] = json.loads(args["beats"], object_pairs_hook=_unique)
         except (RecursionError, ValueError) as exc:
             raise ValueError("请用 JSON 数组填写分句表演") from exc
-    if "protection" in args:
-        from .acting import PROTECTION
-
-        args["protection"] = {v: k for k, v in PROTECTION.items()}.get(
-            args["protection"], args["protection"]
-        )
+    for setting in ("protection", "contrast"):
+        if setting in args and isinstance(args[setting], str):
+            args[setting] = {v: k for k, v in acting.PROTECTION.items()}.get(
+                args[setting], args[setting]
+            )
     if "pause_ms" in args:
         args["pause_ms"] = _integer(args["pause_ms"], 0, 3000, "段间停顿")
     args.update(project=project, task=task, profile=actor["id"])
@@ -195,7 +195,7 @@ def _line(row, project, cast, seen, checked, db):
         ),
         **{
             k: spec["speech"][k]
-            for k in ("pronunciation", "protection", "beats")
+            for k in ("pronunciation", "protection", "contrast", "beats")
             if k in spec["speech"]
         },
         scene=spec["speech"]["scene"],
@@ -343,7 +343,7 @@ def _summary(jobs, details=True):
                 meta["offset"] != len(ids)
                 or cur["done"] != len(cur["ids"])
                 or cur["count"] + len(ids) != total
-                or cur["seed"] != (original["seed"] + len(ids)) % 2**32
+                or cur["seed"] != audition.take_seed(original, len(ids))
                 or cur["speech"] != original["speech"]
                 or cur["done"] > cur["count"]
                 or len(cur["ids"]) != len(set(cur["ids"]))
@@ -378,7 +378,11 @@ def _summary(jobs, details=True):
                 caption=cur["caption"],
                 emotion=cur["speech"]["emotion"],
                 performance=cur["speech"].get("performance", {}).get("id", ""),
-                **{k: cur["speech"][k] for k in ("protection", "beats") if k in cur["speech"]},
+                **{
+                    k: cur["speech"][k]
+                    for k in ("protection", "contrast", "beats")
+                    if k in cur["speech"]
+                },
                 pronunciation=cur["speech"].get("pronunciation", ""),
                 scene=cur["speech"]["scene"],
                 task=cur["task"],
@@ -418,6 +422,30 @@ def snapshot(db, project, uid, *, include_deliveries=True):
         batch = _summary(_groups(db, project)[ident(uid)])
         receipts = []
         if include_deliveries and batch["done"] == batch["takes"]:
+            # Edits belong to their starting line, not to every candidate used as a donor.
+            # Do not add them to job counts, retry offsets or batch voice assessments.
+            index = {take: r for r in batch["rows"] if r.get("beats") for take in r["ids"]}
+            if index:
+                for item in db.items.values():
+                    meta = item.get("speech", {})
+                    if item["project"] != project or "edit" not in meta:
+                        continue
+                    try:
+                        row = index.get(voice_edit.origin(db, item))
+                    except (KeyError, ValueError, AttributeError, TypeError):
+                        continue
+                    if row is not None:
+                        row.setdefault("edits", []).append(
+                            dict(
+                                id=item["id"],
+                                title=item["title"],
+                                created=item["created"],
+                                method=meta["edit"]["method"],
+                            )
+                        )
+                for row in batch["rows"]:
+                    if "edits" in row:
+                        row["edits"].sort(key=lambda x: x["created"], reverse=True)
             # Display saved choices even after a restart. Verify WAV/ZIP bytes on export and reveal.
             for root in subdirs(folder(db, project, DELIVERIES)):
                 try:
@@ -427,7 +455,7 @@ def snapshot(db, project, uid, *, include_deliveries=True):
                     selection = rec["choices"]
                     if (
                         _export_id(uid, selection) != root.name
-                        or _selection(db, batch, selection) != selection
+                        or _selection(db, batch, selection, check_audio=False) != selection
                     ):
                         continue
                     receipts.append(dict(id=root.name, choices=selection, created=rec["created"]))
@@ -480,7 +508,7 @@ def _check_take(db, batch, row, index, uid):
             or meta["line_id"] != row["line_id"]
             or meta["position"] != row["position"]
             or item["project"] != batch["project"]
-            or item["seed"] != (row["seed"] + index) % 2**32
+            or item["seed"] != audition.take_seed(job, variant)
             or any(
                 item["speech"].get(k) != expected.get(k)
                 for k in (
@@ -492,6 +520,7 @@ def _check_take(db, batch, row, index, uid):
                     "direction",
                     "beats",
                     "protection",
+                    "contrast",
                 )
             )
             or any(item[k] != job[k] for k in ("model", "revision", "prompt", "caption", "task"))
@@ -501,7 +530,7 @@ def _check_take(db, batch, row, index, uid):
         raise ValueError("候选与台词记录不匹配 · " + row["line_id"]) from exc
 
 
-def _selection(db, batch, choices):
+def _selection(db, batch, choices, *, check_audio=True):
     if batch["active"] or batch["done"] != batch["takes"]:
         raise ValueError("请先完成或补录所有台词")
     if not isinstance(choices, dict) or set(choices) - {r["line_id"] for r in batch["rows"]}:
@@ -510,9 +539,15 @@ def _selection(db, batch, choices):
     for row in batch["rows"]:
         code = row["line_id"]
         uid = ident(choices.get(code, row["ids"][0]))
+        source = uid
         if uid not in row["ids"]:
-            raise ValueError("候选与台词编号不匹配 · " + code)
-        _check_take(db, batch, row, row["ids"].index(uid), uid)
+            try:
+                source = voice_edit.origin(db, db.get(uid), check_audio=check_audio)
+            except (KeyError, ValueError, AttributeError, IndexError, TypeError, OSError) as exc:
+                raise ValueError("编辑候选与台词编号不匹配 · " + code) from exc
+            if source not in row["ids"]:
+                raise ValueError("候选与台词编号不匹配 · " + code)
+        _check_take(db, batch, row, row["ids"].index(source), source)
         selected[code] = uid
     return selected
 
@@ -572,9 +607,13 @@ def export(db, project, uid, choices):
                                 performance=meta.get("performance", {}).get("id"),
                                 performance_sha256=meta.get("performance", {}).get("sha256"),
                                 pronunciation=meta.get("pronunciation", ""),
-                                **{k: meta[k] for k in ("protection", "beats") if k in meta},
+                                **{
+                                    k: meta[k] for k in ("protection", "contrast", "beats") if k in meta
+                                },
                                 **(
-                                    dict(candidate=meta["screening"]["index"] + 1)
+                                    dict(edit=meta["edit"], segments=meta["segments"])
+                                    if "edit" in meta
+                                    else dict(candidate=meta["screening"]["index"] + 1)
                                     if "screening" in meta
                                     else {}
                                 ),

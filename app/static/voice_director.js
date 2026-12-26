@@ -3,17 +3,34 @@
 // The field joins the other in-memory drafts. Only an explicit save creates a project preset.
 const directedBeats = () => ($('directorData').value ? JSON.parse($('directorData').value) : null);
 const rolePresets = () => (bank.directions || []).filter((p) => p.profile === actor?.id);
+function strategyChoices(contrast = false) {
+  return (
+    (contrast ? option('', '不指定') : '') +
+    Object.entries(bank.weights)
+      .map(([k, w]) => option(k, bank.protection[k] + ' · ' + w * 100 + '%'))
+      .join('')
+  );
+}
+function syncStrategies(mode, contrast, enabled) {
+  mode.disabled = contrast.disabled = !enabled;
+  if (!enabled) mode.value = 'natural';
+  const original = mode.querySelector('option[value="natural"]');
+  if (original) original.textContent = enabled ? bank.protection.natural + ' · 100%' : '随原声';
+  if (!enabled || contrast.value === mode.value) contrast.value = '';
+  for (const o of contrast.options) o.disabled = o.value === mode.value;
+}
 function editableBeat(b) {
   return {
     text: b.text,
     stress: b.stress || '',
     pause_ms: b.pause_ms,
     protection: b.performance ? b.protection || 'natural' : 'natural',
+    ...(b.performance && b.contrast ? { contrast: b.contrast } : {}),
     ...(b.performance ? { performance: b.performance.id || b.performance } : {}),
   };
 }
 function resetDirector() {
-  fill({ directorData: '', protection: 'natural', autoMode: 'manual', presetName: '' });
+  fill({ directorData: '', protection: 'natural', contrast: '', autoMode: 'manual', presetName: '' });
   $('beatCards').dataset.value = '';
   $('cutBox').open = $('directions').open = false;
   $('guideChecks').dataset.key = '';
@@ -30,7 +47,9 @@ function directorData() {
     : $('performance').value
       ? { performance: $('performance').value, protection: $('protection').value }
       : {};
-  if (!$('autoMode').disabled && $('autoMode').value === 'smart') choice.audition = true;
+  if (!beats && !narration() && choice.performance && $('contrast').value)
+    choice.contrast = $('contrast').value;
+  if (!narration() && $('autoMode').value === 'smart') choice.audition = true;
   return choice;
 }
 function splitScript() {
@@ -49,7 +68,11 @@ function setBeats(parts, settings = directedBeats() || []) {
   )
     throw Error('请填写单行对白，用换行标出 1–8 段。只改断句，请保留原文和标点。');
   const beats = parts.map((text, i) => {
-    const current = settings[i] || { performance: $('performance').value, protection: $('protection').value };
+    const current = settings[i] || {
+      performance: $('performance').value,
+      protection: $('protection').value,
+      contrast: $('contrast').value,
+    };
     return editableBeat({
       ...current,
       text,
@@ -73,6 +96,7 @@ function beatCards(beats) {
   <div class="directorModes">
    <label>表演样声<select data-beat-lead>${$('performance').innerHTML}</select></label>
    <label>声线策略<select data-beat-mode>${$('protection').innerHTML}</select></label>
+   <label>同种子对照档<select data-beat-contrast>${strategyChoices(true)}</select></label>
    <label>重音词<input data-beat-stress maxlength="32" placeholder="可选 · 填本段原词"></label>
    ${i + 1 < beats.length ? '<label>段后停顿 · ms<input type="number" data-beat-pause step="1" min="0" max="3000"></label>' : '<small class="beatEnd">末段 · 自然收尾</small>'}
   </div></div>`
@@ -82,22 +106,24 @@ function beatCards(beats) {
     const b = beats[i],
       lead = card.querySelector('[data-beat-lead]'),
       mode = card.querySelector('[data-beat-mode]'),
+      contrast = card.querySelector('[data-beat-contrast]'),
       stress = card.querySelector('[data-beat-stress]'),
       pause = card.querySelector('[data-beat-pause]');
     if (b.performance && !actorPerformances().some((g) => g.id === b.performance))
       lead.add(new Option('样声不可用，请重新选择', b.performance));
     lead.value = b.performance || '';
     mode.value = b.protection;
-    mode.disabled = !lead.value;
+    contrast.value = b.contrast || '';
+    syncStrategies(mode, contrast, !!lead.value);
     stress.value = b.stress;
     if (pause) pause.value = b.pause_ms;
     card.oninput = () => {
-      if (!lead.value) mode.value = 'natural';
-      mode.disabled = !lead.value;
+      syncStrategies(mode, contrast, !!lead.value);
       beats[i] = editableBeat({
         text: b.text,
         performance: lead.value,
         protection: mode.value,
+        contrast: contrast.value,
         stress: stress.value,
         pause_ms: pause ? pause.valueAsNumber : 0,
       });
@@ -119,25 +145,24 @@ function drawDirector() {
   $('pauseMs').closest('label').hidden = !!beats;
   $('performance').disabled = !!beats;
   $('performance').hidden = !!beats;
-  if (!beats && !keys.length) $('protection').value = 'natural';
   $('protectionField').hidden = !!beats;
-  $('protection').disabled = !keys.length;
+  $('contrastField').hidden = !!beats || narration();
+  if (!beats) syncStrategies($('protection'), $('contrast'), !!keys.length);
+  const paired = !narration() && (beats ? beats.some((b) => b.contrast) : !!$('contrast').value);
   $('autoField').hidden = narration();
-  $('autoMode').disabled = !fixed || narration() || !keys.length;
-  if ($('autoMode').disabled) $('autoMode').value = 'manual';
+  const available = fixed && !narration() && !!keys.length;
+  $('autoMode').disabled = !available || paired;
+  if (!available) $('autoMode').value = 'manual';
+  else if (paired) $('autoMode').value = 'smart';
   const smart = $('autoMode').value === 'smart';
   $('copies').disabled = smart;
   if (smart) $('copies').value = '2';
-  let note = beats
-    ? '重音通过语句内的停顿引导，字幕保留原文。'
-    : !keys.length
-      ? '选择排练样声后可保护声线，也可分句设置表演。'
-      : {
-          natural: '沿用排练样声的音色与表演。',
-          balanced: '保留排练语气，混入原始声线。',
-          identity: '以角色原始音色引导，强烈情绪可能收敛。',
-        }[$('protection').value];
-  if (smart) note += ' 先录两种策略，声线偏移、差距小、音量过低或开头异常时再补两版。';
+  let note = beats ? '重音由停顿引导，字幕保留原文。' : '';
+  note += keys.length
+    ? '百分比表示排练样声在音色向量中的权重。0% 沿用原声，100% 随排练。'
+    : '选择排练样声即可设置声线策略。';
+  if (paired) note += ' 两版使用相同种子，只切换指定的档位。清空对照档可恢复手动录制。';
+  if (smart) note += ' 智能候选先录两版，发现声线风险等问题时再补两版。';
   $('strategyNote').textContent = note;
   if (beats) {
     beatCards(beats);

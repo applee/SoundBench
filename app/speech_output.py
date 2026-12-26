@@ -30,7 +30,7 @@ def validate(item):
             raise ValueError("配音原文、读法或表演设置不一致")
         total = round(speech.RATE * item["duration"])
         start = 0
-        for key in ("beats", "protection"):
+        for key in ("beats", "protection", "contrast"):
             if expected["speech"].get(key) != meta.get(key):
                 raise ValueError("分句或声线策略与原文不一致")
         for index, (line, cue) in enumerate(
@@ -66,6 +66,10 @@ def bundle(db, uid):
     if item["type"] not in speech.LIMITS:
         raise ValueError("请选择配音或旁白素材")
     validate(item)
+    if "edit" in item["speech"]:
+        from . import voice_edit
+
+        voice_edit.verify(db, item)
     source = db.source(uid)
     if digest(source) != item["sha256"]:
         raise ValueError("原始配音 WAV 已变化")

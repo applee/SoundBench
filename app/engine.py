@@ -6,7 +6,7 @@ from time import perf_counter
 
 import mlx.core as mx
 
-from . import models
+from . import audition, models, voice_edit
 from .config import HOME
 
 
@@ -23,10 +23,9 @@ def run():
     while index < task["count"]:
         path = (HOME / "runtime") / (task["id"] + "-" + str(index) + ".wav")
         started = perf_counter()
-        seed = (task["seed"] + index) % (2**32)
+        seed = audition.take_seed(task, index)
         details = {}
         if task["task"] in (*models.SPEECH.tasks, "design"):
-            from . import audition
             from .speech_engine import render
             from .voice_refs import render_sources
 
@@ -51,6 +50,7 @@ def run():
                     array=mx.array,
                     design=task["task"] == "design",
                     base_probe=probe,
+                    pickup=voice_edit.locked(HOME, task, recipe) if "retake" in task else None,
                 )
                 if "audition" in task:
                     if screen is None:

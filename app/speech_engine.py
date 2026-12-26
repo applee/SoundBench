@@ -39,7 +39,29 @@ def render(
     array=np.asarray,
     design=False,
     base_probe=False,
+    pickup=None,
 ):
+    if pickup is not None:
+        from . import voice_edit
+
+        spec = pickup[0]
+        index = spec["part"] - 1
+        if progress:
+            progress(index + 1)
+        solo = dict(recipe, beats=[recipe["beats"][index]], segments=[recipe["segments"][index]])
+        new = render(
+            model,
+            solo,
+            (seed + index * 0x9E3779B9) % 2**32,
+            path,
+            set_seed,
+            reference=reference,
+            sources=sources,
+            array=array,
+        )
+        with wave.open(str(path), "rb") as take:
+            recording = np.frombuffer(take.readframes(take.getnframes()), "<i2")
+        return voice_edit.splice(pickup, recipe, new, recording, path)
     narration = recipe["scene"] == "旁白"
     sampling = dict(SAMPLING, temperature=0.58) if narration else SAMPLING
     if reference or base_probe:
@@ -78,7 +100,7 @@ def render(
             chunks.append(gap)
             frame += len(gap)
         # Restart the same sampler per narration cue to reduce prosody drift.
-        # Dialogue uses independent seeds, kept distinct across adjacent variants.
+        # Dialogue offsets each cue. Paired strategies intentionally share a seed.
         line_seed = seed if narration else (seed + index * 0x9E3779B9) % (2**32)
         set_seed(line_seed)
         options = dict(

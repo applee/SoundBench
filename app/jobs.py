@@ -9,7 +9,7 @@ import threading
 import traceback
 from importlib.metadata import version
 
-from . import audition, models, speech, voice_refs
+from . import audition, models, speech, voice_edit, voice_refs
 from .records import BASE, category, key, label, now, numeric, text
 
 
@@ -205,11 +205,14 @@ class Runner:
             task=mode,
             base_caption=old.get("base_caption", old["caption"]),
             count=old["count"] - old["done"],
-            seed=(old["seed"] + old["done"]) % (2**32),
+            seed=audition.take_seed(old, old["done"]),
             model_snapshot=model["snapshot"],
             model_slot=model["slot"],
             retry_of=job_id,
         )
+        if "retake" in old:
+            voice_edit.locked(self.db.root, old, old["speech"])
+            task["retake"] = old["retake"]
         if "audition" in old:
             task["audition"] = dict(old["audition"], offset=old["audition"]["offset"] + old["done"])
         if "voice_batch" in old:
@@ -346,6 +349,8 @@ class Runner:
                     audition.expand(j, screening)
                     if j["count"] != previous:
                         self.db.save_job(j)
+                if "retake" in j:
+                    voice_edit.check_result(self.db.root, j, info["speech"], i, src)
                 item = self.db.add(
                     src,
                     dict(
@@ -366,7 +371,7 @@ class Runner:
                         weights_sha256=info["weights_sha256"],
                         model_files=info["model_files"],
                         retry_of=j.get("retry_of", ""),
-                        seed=(j["seed"] + i) % (2**32),
+                        seed=audition.take_seed(j, i),
                         steps=j.get("steps"),
                         model=info["model"],
                         revision=info["revision"],
@@ -377,6 +382,7 @@ class Runner:
                         batch=j["id"],
                         **({"voice_batch": j["voice_batch"]} if "voice_batch" in j else {}),
                         variant=i + 1,
+                        **({"parents": [j["retake"]["base"]["id"]]} if "retake" in j else {}),
                     ),
                 )
                 j.pop("segment", None)

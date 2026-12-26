@@ -453,14 +453,21 @@ async function test() {
     });
     assert(recordingBlocked, 'record shortcut leaked through the listening dialog');
     await $('#blindClose').click();
+    assert.equal(await $('#protection option').count(), 6);
     await $('#protection').selectOption('identity');
+    await $('#contrast').selectOption('steady');
+    assert.equal(await $('#autoMode').inputValue(), 'smart');
+    assert(await $('#copies').isDisabled());
+    await $('#contrast').selectOption('');
+    await $('#autoMode').selectOption('manual');
     await $('#directToggle').click();
     assert.equal(await $('.beatCard').count(), 2);
     await $('[data-beat-lead]').first().selectOption('');
     assert(await $('[data-beat-mode]').first().isDisabled());
     await $('[data-beat-pause]').fill('120');
     await $('[data-beat-stress]').last().fill('迎敌');
-    await $('#autoMode').selectOption('smart');
+    await $('[data-beat-contrast]').last().selectOption('steady');
+    assert.equal(await $('#autoMode').inputValue(), 'smart');
     await page.waitForFunction(() =>
       document.querySelector('#spokenPreview').textContent.includes('随我，迎敌！')
     );
@@ -472,8 +479,10 @@ async function test() {
     await $('#saveDirection').click();
     await page.waitForFunction(() => document.querySelector('#presetList').options.length === 2);
     await $('[data-beat-pause]').fill('15');
+    await $('[data-beat-contrast]').last().selectOption('forward');
     await $('#applyDirection').click();
     assert.equal(await $('[data-beat-pause]').inputValue(), '120');
+    assert.equal(await $('[data-beat-contrast]').last().inputValue(), 'steady');
     assert.equal(await $('[data-beat-lead]').last().inputValue(), fixture.guide);
     for (const width of [320, 390, 768, 1366]) {
       await page.setViewportSize({ width, height: 850 });
@@ -489,6 +498,7 @@ async function test() {
     assert(await $('#autoMode').isDisabled());
     await $('#batchOpen').click();
     await $('#batchHistory').click();
+    await $('#batchSelect').selectOption(fixture.batch);
     await $('[data-blind-line="signal"]').click();
     const blind = $('#blindBody');
     await $('.blindClip').first().waitFor();
@@ -497,10 +507,13 @@ async function test() {
     await $('#blindReference').click();
     await $('[data-listen]').first().click();
     const ratings = $('[data-rating]');
-    assert.equal(await ratings.count(), 6);
-    for (let i = 0; i < 6; i++) await ratings.nth(i).selectOption(i < 3 ? '5' : '3');
+    assert.equal(await ratings.count(), 8);
+    assert.match(await blind.innerText(), /爆发力/);
+    assert.match(await blind.innerText(), /情绪到位/);
+    for (let i = 0; i < 8; i++) await ratings.nth(i).selectOption(i < 4 ? '5' : '3');
     await $('#blindReveal').click();
-    assert.match(await blind.innerText(), /本轮最高/);
+    assert.match(await blind.innerText(), /爆发力 5/);
+    assert.doesNotMatch(await blind.innerText(), /总分|本轮最高/);
     await $('#reshuffle').click();
     assert.equal(await ratings.first().inputValue(), '');
     assert.doesNotMatch(await blind.innerText(), /种子|本轮最高/);
@@ -510,10 +523,83 @@ async function test() {
     assert.equal(await $('[data-pick][aria-pressed=true]').count(), 1);
     await $('#batchExport').click();
     await $('#deliveryResult button').first().waitFor();
+    await $('#batchSelect').selectOption(fixture.staged);
+    await $('[data-choose-edit="anchor"]').selectOption(fixture.edited);
+    assert.equal(await $('[data-pick][aria-pressed=true]').count(), 0);
+    await $('[data-edit-play]').click();
+    await $('#batchExport').click();
+    await $('#deliveryResult button').first().waitFor();
+    await $('#batchSync').click();
+    await page.waitForFunction(
+      (id) => document.querySelector('[data-choose-edit]')?.value === id,
+      fixture.edited
+    );
+    await $('[data-edit-view]').click();
+    await $('#restoreTake').waitFor();
+    await page.goto(url + 'voice?item=' + fixture.base);
+    await $('#editTake').click();
+    const editor = $('#editDialog');
+    await $('[data-source]').last().selectOption(fixture.alternate);
+    await page.waitForFunction(
+      (id) => document.querySelectorAll('[data-segment]')[1]?.dataset.loaded === id,
+      fixture.alternate
+    );
+    assert.equal(await editor.locator('svg.quietWave').count(), 2);
+    await editor.locator('[data-cut]').last().fill('80');
+    assert.match(await editor.locator('[data-cut]').last().locator('..').innerText(), /保留 320 ms/);
+    await editor.locator('[data-undo]').last().click();
+    assert.equal(await editor.locator('[data-cut]').last().inputValue(), '0');
+    await editor.locator('[data-cut]').last().fill('80');
+    await editor.locator('[data-gap]').fill('60');
+    await $('#previewComp').click();
+    await page.waitForFunction(() => document.getElementById('compAudio').currentSrc.startsWith('blob:'));
+    await $('#saveComp').click();
+    await $('#restoreTake').waitFor();
+    await $('#blindTake').click();
+    await $('.blindClip').first().waitFor();
+    assert.equal(await $('[data-tail]').count(), 2);
+    await $('[data-tail]').first().click();
+    assert.doesNotMatch(await blind.innerText(), /种子|对照档|重录|组合版/);
+    await $('#blindReveal').click();
+    assert.match(await blind.innerText(), /组合版/);
+    await $('#blindClose').click();
+    await $('#mixTake').click();
+    await $('#mixSearch').fill('潮汐伴奏');
+    await $('[data-add-layer="' + fixture.song + '"]').click();
+    await $('#mixDuck').fill('5');
+    await $('#saveMix').click();
+    await $('#mixVersions option:nth-child(2)').waitFor({ state: 'attached' });
+    for (const mode of ['direct', 'dry', 'bed', 'mono', 'mix']) {
+      await $('[data-mix-mode="' + mode + '"]').click();
+      await page.waitForFunction((m) => document.getElementById('mixAudio').dataset.mode === m, mode);
+    }
+    for (const width of [320, 390, 768, 1366]) {
+      await page.setViewportSize({ width, height: 820 });
+      assert(
+        await page.evaluate(() => {
+          const d = document.getElementById('mixDialog');
+          return d.scrollWidth <= d.clientWidth + 1;
+        }),
+        'mix overflow ' + width
+      );
+    }
+    await $('#closeMix').click();
+    await $('#mixTake').click();
+    await $('#mixVersions option:nth-child(2)').waitFor({ state: 'attached' });
+    assert.equal(await $('#mixDuck').inputValue(), '5');
+    await $('#mixVersions').selectOption('');
+    assert.equal(await $('#mixLayers .layerCard').count(), 0);
+    await $('#mixBeds').selectOption({ index: 1 });
+    await $('#saveMix:enabled').waitFor();
+    assert.equal(await $('#mixDuck').inputValue(), '5');
+    assert.equal(await $('#mixLayers .layerCard').count(), 1);
+    await $('#closeMix').click();
+    await $('#restoreTake').click();
+    await page.waitForFunction(() => !document.getElementById('restoreTake'));
     assert(requests.every((u) => u.startsWith(url) || u.startsWith('blob:') || u.startsWith('data:')));
     assert.deepEqual(errors, []);
     console.log(
-      'Browser tests passed. Independent projects, search, lineage, events, A/B, mix versions, video notes, packages, music cues, offline picker, model plans, offline validation, voice versions, reference settings, dialogue batches and script planning, storage, WAV import, direction presets, blind selection, export and mobile layout.'
+      'Browser tests passed. Independent projects, search, lineage, events, A/B, mix versions, video notes, packages, music cues, offline picker, model plans, offline validation, voice versions, reference settings, dialogue batches and script planning, storage, WAV import, paired presets, blind ratings, edited batch selection, pause preview, five mix modes, mix history, export and mobile layout.'
     );
   } catch (e) {
     console.error('Browser fixture for diagnosis', root);

@@ -14,6 +14,8 @@ def requested(data, meta):
         data.get("task") != "voice" or not acting.guides(meta) or data.get("count", 2) != 2
     ):
         raise ValueError("智能候选限有排练样声的固定角色对白，初始候选数为 2")
+    if not enabled and acting.paired(meta):
+        raise ValueError("同种子对照请开启智能候选")
     return enabled
 
 
@@ -56,6 +58,13 @@ def validate(job, actors):
         raise ValueError("智能候选任务与原始音色或位置不符")
 
 
+def take_seed(job, index):
+    """Retries may start in the middle of a pair. Their seed already includes completed pairs."""
+    if "audition" in job and acting.paired(job["speech"]):
+        index = (job["audition"]["offset"] % 2 + index) // 2
+    return (job["seed"] + index) % 2**32
+
+
 def recipe(job, index):
     """Keep the first choice, contrast it, then try a middle and a strong anchor."""
     meta = job["speech"]
@@ -67,16 +76,25 @@ def recipe(job, index):
     if n == 0:
         return meta
 
+    paired = acting.paired(meta)
+
     def alternate(part):
         if "performance" not in part:
             return part
         was = part.get("protection", "natural")
-        mode = {
-            1: "natural" if was == "identity" else "identity",
-            2: "natural" if was == "balanced" else "balanced",
-            3: "identity",
-        }[n]
+        if paired:
+            if n % 2 == 0 or "contrast" not in part:
+                return part
+            mode = part["contrast"]
+        else:
+            mode = {
+                1: "natural" if was == "identity" else "identity",
+                2: "natural" if was == "balanced" else "balanced",
+                3: "identity",
+            }[n]
         result = dict(part, protection=mode)
+        if paired:
+            result["contrast"] = was
         if "beats" not in meta and mode == "natural":
             result.pop("protection")
         return result
@@ -102,7 +120,8 @@ def check_take(job, meta, index):
         or not isinstance(verdict.get("cast"), list)
         or sorted(verdict["cast"]) != sorted(config["cast"])
         or any(
-            meta.get(k) != expected.get(k) for k in ("profile", "performance", "protection", "beats")
+            meta.get(k) != expected.get(k)
+            for k in ("profile", "performance", "protection", "contrast", "beats")
         )
         or len(expected["segments"]) != len(meta["segments"])
     ):

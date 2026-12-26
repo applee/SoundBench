@@ -2,7 +2,14 @@
 const $ = (id) => document.getElementById(id),
   panel = $('modal'),
   body = $('body');
-const voiceProtection = { natural: '自然表演', balanced: '均衡表演', identity: '声线优先' };
+const voiceProtection = {
+  natural: '自然表演',
+  balanced: '均衡表演',
+  identity: '声线优先',
+  steady: '稳中加强',
+  forward: '加强表演',
+  open: '放开表演',
+};
 const directionLabel = (part) =>
   (part.performance?.emotion || '原声') +
   (part.performance ? ' · ' + (voiceProtection[part.protection || 'natural'] || '自然表演') : '') +

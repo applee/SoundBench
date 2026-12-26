@@ -12,7 +12,7 @@ const batchState = {
   done: '已完成',
 };
 const batchTemplate =
-  '编号,角色,版本,台词,类型,用途,候选数,种子,情绪,表演样声,读音,声线保护,智能候选,分句表演\nintro_01,守夜人,1,准备出发，重新排队。,配音,登场,2,73,,,重=chong2,,,\nstory_01,讲述者,1,东方渐白。,旁白,旁白,1,91,,,,,,\n';
+  '编号,角色,版本,台词,类型,用途,候选数,种子,情绪,表演样声,读音,声线保护,对照档,智能候选,分句表演\nintro_01,守夜人,1,准备出发，重新排队。,配音,登场,2,73,,,重=chong2,,,,\nstory_01,讲述者,1,东方渐白。,旁白,旁白,1,91,,,,,,,\n';
 
 function batchRow(row, actions) {
   return `<div class="batchRow">
@@ -20,7 +20,15 @@ function batchRow(row, actions) {
     <span class="voiceN">${esc(row.line_id)}</span></div>
     <div class="batchWords"><span class="written">${esc(row.prompt)}</span>
       ${row.caption && row.caption !== row.prompt ? '<small class="readAloud">送入模型 · ' + esc(row.caption) + '</small>' : ''}
-      <small>${esc(row.scene)}${row.emotion ? ' · ' + esc(row.emotion) : ''}${row.beats ? ' · 分句表演' : row.protection ? ' · ' + esc(bank.protection[row.protection]) : ''}${row.audition ? ' · 智能' : ''} · ${row.count} 个候选 · 种子 ${row.seed}</small>
+      <small>${esc(row.scene)}${row.emotion ? ' · ' + esc(row.emotion) : ''}${row.beats ? ' · 分句表演' : row.protection ? ' · ' + esc(bank.protection[row.protection]) : ''}${row.audition ? (row.contrast || row.beats?.some((b) => b.contrast) ? ' · 同种子对照' : ' · 智能') : ''} · ${row.count} 个候选 · 种子 ${row.seed}</small>
+      ${
+        row.edits?.length
+          ? `<div class="editedOptions"><select data-choose-edit="${esc(row.line_id)}" aria-label="${esc(row.line_id)} 选用编辑版">
+        ${option('', '另选编辑版 · ' + row.edits.length + ' 条') + row.edits.map((v) => option(v.id, (v.method === 'retake' ? '重录' : '组合') + ' · ' + v.title + ' · ' + v.id.slice(0, 5))).join('')}</select>
+        <button data-edit-play class="icon" aria-label="试听已选编辑版">${icon('play')}</button>
+        <button data-edit-view class="plain small">查看</button></div>`
+          : ''
+      }
       ${row.error ? `<span class="error">${esc(row.error)}</span>` : ''}</div>
     ${actions}</div>`;
 }
@@ -37,7 +45,7 @@ function batchTemplateFields() {
        <button class="soft small" id="batchRead">${icon('import')}选择文件</button>
      </div>
      <textarea rows="7" spellcheck="false" id="batchScript" placeholder="粘贴 CSV、TSV 或 JSONL。支持从表格直接复制。&#10;&#10;编号,角色,台词&#10;intro_01,守夜人,风停了，走吧。"></textarea>
-     <p class="hint">必填编号、角色和台词。留空版本时使用最新音色。固定声线可加“表演样声”“声线保护”“智能候选”列，分句表演可用 JSONL 的 beats 数组。智能候选填“是”时先录 2 版，按 4 版预留。每批最多 64 行、128 个候选，使用 UTF-8。</p>
+     <p class="hint">必填编号、角色和台词。留空版本时使用最新音色。固定声线可加“表演样声”“声线保护”“对照档”“智能候选”列，分句表演可用 JSONL 的 beats 数组。智能候选填“是”时先录 2 版，按 4 版预留。每批最多 64 行、128 个候选，使用 UTF-8。</p>
      <button class="soft" id="batchPlan">${icon('check')}预检台词</button>
      <div id="batchCheck" role="status"></div>
      <button id="batchStart" class="primary" disabled>${icon('wave')}确认录制</button>
@@ -48,7 +56,7 @@ function batchTemplateFields() {
      <div id="batchInfo" role="status"></div>
      <div id="batchWorkspace" hidden>
        <div id="deliveryHistory" hidden><label>使用已导出选版<select id="deliverySelect"></select></label></div>
-       <p class="hint">点击播放试听，点选版本号确定交付的录音。每行只导出一版。</p>
+       <p class="hint">点击播放试听，点选版本号确定交付的录音。有编辑版时，也可在下拉框选用。每行只导出一条干声。</p>
        <div id="batchAssessment"></div><div id="batchRows"></div>
        <audio id="batchPlayer" preload="none"></audio>
        <div class="sampleRow" id="batchControls">
@@ -189,7 +197,8 @@ async function openScriptBatch(initial = '') {
   }
   function paintPlayer() {
     for (const button of rows.querySelectorAll('[data-play]')) {
-      const active = button.dataset.play === playing && !player.paused && !player.src.includes('#t=');
+      const active =
+        !!playing && button.dataset.play === playing && !player.paused && !player.src.includes('#t=');
       button.setAttribute('aria-pressed', String(active));
       button.innerHTML = icon(active ? 'pause' : 'play');
     }
@@ -200,6 +209,15 @@ async function openScriptBatch(initial = '') {
     for (const b of rows.querySelectorAll('[data-pick]')) {
       b.setAttribute('aria-pressed', String(choice.get(b.dataset.code) === b.dataset.pick));
     }
+    for (const field of rows.querySelectorAll('[data-choose-edit]')) {
+      const selected = choice.get(field.dataset.chooseEdit);
+      field.value = [...field.options].some((o) => o.value === selected) ? selected : '';
+      const play = field.parentElement.querySelector('[data-edit-play]');
+      play.disabled = field.parentElement.querySelector('[data-edit-view]').disabled = !field.value;
+      play.dataset.play = field.value;
+      field.classList.toggle('picked', !!field.value);
+    }
+    paintPlayer();
     saved.value =
       batch.deliveries?.find((r) =>
         batch.rows.every((row) => r.choices[row.line_id] === choice.get(row.line_id))
@@ -212,7 +230,12 @@ async function openScriptBatch(initial = '') {
       batchSelections.set(batch.id, new Map(Object.entries(versions[0]?.choices || {})));
     choice = batchSelections.get(batch.id);
     for (const r of batch.rows) {
-      if (r.ids.length && !r.ids.includes(choice.get(r.line_id))) choice.set(r.line_id, r.ids[0]);
+      if (
+        r.ids.length &&
+        !r.ids.includes(choice.get(r.line_id)) &&
+        !r.edits?.some((v) => v.id === choice.get(r.line_id))
+      )
+        choice.set(r.line_id, r.ids[0]);
     }
     $('batchWorkspace').hidden = false;
     const done = batch.done === batch.takes && !batch.active;
@@ -245,6 +268,20 @@ async function openScriptBatch(initial = '') {
         );
       })
       .join('');
+    for (const field of rows.querySelectorAll('[data-choose-edit]')) {
+      field.onchange = () => {
+        const row = batch.rows.find((r) => r.line_id === field.dataset.chooseEdit);
+        player.pause();
+        choice.set(row.line_id, field.value || row.ids[0]);
+        paintPicks();
+      };
+      field.parentElement.querySelector('[data-edit-view]').onclick = safe(async () => {
+        player.pause();
+        panel.close();
+        await loadItem(field.value);
+        $('takePanel').scrollIntoView({ block: 'nearest' });
+      });
+    }
     for (const button of rows.querySelectorAll('[data-blind-line]'))
       button.onclick = safe(async () => {
         const row = batch.rows.find((v) => v.line_id === button.dataset.blindLine);

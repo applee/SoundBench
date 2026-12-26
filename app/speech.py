@@ -42,6 +42,7 @@ LINE_FIELDS = {
     "beats",
     "audition",
     "protection",
+    "contrast",
     "split",
 }
 GENERATION_FIELDS = {"title", "collection", "seed", "count", "model"}
@@ -206,6 +207,7 @@ def bank(db, project):
         performances=[r for r in references if r["origin"] == "rehearsal"],
         rehearsals=voice_refs.REHEARSALS,
         protection=acting.PROTECTION,
+        weights=acting.WEIGHTS,
         directions=acting.directions(db, project, {a["id"]: a for a in actors}),
         max_beats=acting.MAX_BEATS,
         reference_errors=errors,
@@ -296,6 +298,8 @@ def prepare(profile, data):
     )
     if "performance" in data:
         meta["performance"] = data["performance"]
+    if "contrast" in data:
+        meta["contrast"] = data["contrast"]
     if mode != "natural":
         meta["protection"] = mode
     if "beats" in data:
@@ -371,6 +375,12 @@ def search_terms(item):
             f"v{p['version']}",
             s["scene"],
             "分句表演" if "beats" in s else "",
+            "同种子对照" if acting.paired(s) else "",
+            "局部重录"
+            if s.get("edit", {}).get("method") == "retake"
+            else "片段组合"
+            if "edit" in s
+            else "",
             "智能候选" if "screening" in s else "",
             s.get("pronunciation", ""),
             s["emotion"],

@@ -25,7 +25,17 @@ function blindLevel(buffer) {
 }
 
 async function mountTakeBlind(slot, item) {
-  if (!item.batch || item.project !== project || item.task !== 'voice') return;
+  if (item.project !== project || item.task !== 'voice') return;
+  const edit = item.speech.edit;
+  if (edit) {
+    const compare = document.createElement('button');
+    compare.className = 'soft small';
+    compare.textContent = '盲听原版与新版';
+    compare.id = 'blindTake';
+    compare.onclick = safe(() => openBlind([edit.base.id, item.id], loadItem, true));
+    slot.append(compare);
+  }
+  if (!item.batch) return;
   try {
     const query = new URLSearchParams({ project });
     let ids;
@@ -37,9 +47,12 @@ async function mountTakeBlind(slot, item) {
       ids = job.audition_ids || job.ids;
     }
     if (!slot.isConnected || !ids?.includes(item.id) || ids.length < 2) return;
-    slot.innerHTML =
-      '<button class="soft small" id="blindTake">' + icon('wave') + '盲听 ' + ids.length + ' 版</button>';
-    click('blindTake', () => openBlind(ids, (uid) => loadItem(uid), true));
+    const btn = document.createElement('button');
+    btn.className = 'soft small';
+    btn.id = edit ? 'blindSiblings' : 'blindTake';
+    btn.innerHTML = icon('wave') + '盲听 ' + ids.length + ' 版';
+    btn.onclick = safe(() => openBlind(ids, loadItem, true));
+    slot.append(btn);
   } catch {
     /* History imported without a job can still be played and exported. */
   }
@@ -138,7 +151,7 @@ async function openBlind(ids, pick, inspect = false) {
         );
       else audio.start();
     }
-    const ratings = ['像本人', '表演到位', '咬字清楚'];
+    const ratings = ['像本人', '爆发力', '情绪到位', '咬字清楚'];
     const body = $('blindBody');
     body.innerHTML = `<div class="vLine"><b>${esc(profile.name)} · v${profile.version}</b>
     ${ref ? '<button id="blindReference" class="soft small" aria-pressed="false">试听原始样声</button>' : ''}</div>
@@ -147,11 +160,11 @@ async function openBlind(ids, pick, inspect = false) {
     <div id="blindList"></div>
     <div class="blindFooter"><button class="soft" id="reshuffle">清分重听</button>
     <button class="primary" id="blindReveal">揭晓版本</button><button id="blindExport" class="soft" hidden>保存听评记录</button></div>
-    <p class="hint">全部打分后显示三项总分，揭晓后可下载记录。关闭或重听会清空评分。${inspect ? '查看版本不会改选批次。' : '选用后请导出批次，保存本次选版。'}</p>`;
+    <p class="hint">四项分开比较，揭晓后可下载记录。关闭或重听会清空评分。${inspect ? '查看版本不会改选批次。' : '选用后请导出批次，保存本次选版。'}</p>`;
     if (ref) $('blindReference').onclick = (e) => play(e.currentTarget, ref);
     function shuffle() {
       stop();
-      for (const clip of clips) clip.ratings = [null, null, null];
+      for (const clip of clips) clip.ratings = ratings.map(() => null);
       for (let i = clips.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
         [clips[i], clips[j]] = [clips[j], clips[i]];
@@ -162,7 +175,7 @@ async function openBlind(ids, pick, inspect = false) {
             parts = item.speech.segments;
           return `<section class="blindClip"><div class="blindButtons">
       <button class="soft" data-listen aria-pressed="false">${icon('play')} ${letter} · 整句</button>
-      ${parts.length > 1 ? parts.map((_, n) => '<button class="plain small" data-cue="' + n + '" aria-pressed="false">第 ' + (n + 1) + ' 段</button>').join('') : ''}</div>
+      ${parts.length > 1 ? parts.map((_, n) => `<button class="${n === parts.length - 1 ? 'soft small' : 'plain small'}" data-cue="${n}" ${n === parts.length - 1 ? 'data-tail' : ''} aria-pressed="false">${n === parts.length - 1 ? '只听尾句' : '第 ' + (n + 1) + ' 段'}</button>`).join('') : ''}</div>
       <div class="blindRates">${ratings.map((label) => `<label>${label}<select data-rating aria-label="${letter} ${label}"><option value="">未评</option>${[1, 2, 3, 4, 5].map((n) => option(n, n + ' 分')).join('')}</select></label>`).join('')}</div>
       <div class="blindAnswer" hidden></div></section>`;
         })
@@ -178,7 +191,6 @@ async function openBlind(ids, pick, inspect = false) {
         card.querySelectorAll('[data-rating]').forEach((select, index) => {
           select.value = clip.ratings?.[index] || '';
           select.onchange = () => {
-            clip.ratings ??= [null, null, null];
             clip.ratings[index] = select.value ? Number(select.value) : null;
           };
         });
@@ -189,29 +201,39 @@ async function openBlind(ids, pick, inspect = false) {
     shuffle();
     $('reshuffle').onclick = shuffle;
     $('blindReveal').onclick = () => {
-      const complete = clips.every((clip) => clip.ratings.every((n) => n !== null));
-      const totals = clips.map((clip) => clip.ratings.reduce((sum, n) => sum + n, 0));
-      const best = Math.max(...totals);
-      const leaders = totals.filter((n) => n === best).length;
       [...$('blindList').children].forEach((card, i) => {
         const { item, i: version } = clips[i],
           meta = item.speech;
         const box = card.querySelector('.blindAnswer');
         for (const select of card.querySelectorAll('select')) select.disabled = true;
-        const score = complete
-          ? '<b>' +
-            (totals[i] === best ? (leaders > 1 ? '并列最高' : '本轮最高') + ' · ' : '') +
-            totals[i] +
-            ' / 15 分</b><br>'
-          : '';
+        const marks = clips[i].ratings.map((v, j) => (v ? ratings[j] + ' ' + v : '')).filter(Boolean);
+        const score = marks.length ? '<b>' + marks.join(' · ') + '</b><br>' : '';
         const label = (meta.beats || [meta])
           .map((s) => (s.performance ? directionLabel(s) : s.emotion || '原声'))
           .join(' → ');
-        const verdict = meta.screening;
+        const type =
+          meta.edit?.method === 'compose'
+            ? '组合版 · 各段种子 ' + meta.segments.map((m) => m.seed).join(' / ')
+            : (meta.edit ? '重录版 · ' : '') + '种子 ' + item.seed;
         box.hidden = false;
-        box.innerHTML = `<div>${score}第 ${version + 1} 版 · 种子 ${item.seed}<br>${esc(label)}
-     ${verdict ? '<br>' + esc(assessmentSummary(verdict)) : ''}</div>
+        box.innerHTML = `<div>${score}第 ${version + 1} 版 · ${esc(item.title)}<br>${esc(type)}<br>${esc(label)}<div class="blindVerdict"></div></div>
      <button class="soft small">${inspect ? '查看这版' : '选用这版'}</button>`;
+        const verdict = box.querySelector('.blindVerdict');
+        function showAssessment(r) {
+          if (!r || !verdict.isConnected) return;
+          const tail = r.segments?.at(-1);
+          verdict.textContent =
+            (meta.edit?.method === 'compose' ? '组合后' : '本版') +
+            ' · ' +
+            assessmentSummary(r) +
+            (tail ? ' ｜ 尾句 · ' + assessmentSummary(tail) : '');
+          verdict.classList.toggle('warn', needsListening(r) || !!(tail && needsListening(tail)));
+        }
+        showAssessment(meta.screening);
+        if (!meta.screening && profile.reference)
+          api('voices/assess', { project: owner, item: item.id, saved: true })
+            .then((r) => showAssessment(r.report?.rows[0]))
+            .catch(() => {});
         box.querySelector('button').onclick = safe(async () => {
           if (!live()) return;
           dlg.close();
@@ -227,11 +249,15 @@ async function openBlind(ids, pick, inspect = false) {
         id: c.item.id,
         sha256: c.item.sha256,
         seed: c.item.seed,
+        part_seeds: c.item.speech.segments.map((s) => s.seed),
         ratings: Object.fromEntries(ratings.map((k, j) => [k, c.ratings?.[j] ?? null])),
       }));
       const link = document.createElement('a');
       link.href = URL.createObjectURL(
-        new Blob([JSON.stringify({ profile: profile.id, rows }, null, 2)], { type: 'application/json' })
+        new Blob(
+          [JSON.stringify({ profile: profile.id, prompt: first.prompt, criteria: ratings, rows }, null, 2)],
+          { type: 'application/json' }
+        )
       );
       link.download = 'SoundBench-盲听-' + first.id + '.json';
       link.click();
