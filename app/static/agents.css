@@ -426,3 +426,109 @@
     padding: 18px;
   }
 }
+
+.agentPage .pairingCard {
+  margin-top: 18px;
+  border-color: #835435;
+  background: linear-gradient(120deg, #292420, #1b1c20 85%);
+}
+.pairingCard .titleRow,
+.agentStack .titleRow {
+  flex-wrap: wrap;
+}
+#pairCard #countdown {
+  font: 12px/1.8 var(--mono);
+  padding: 1px 9px;
+}
+.requestRow,
+.deviceActions,
+.recentCall,
+.checkCode,
+.pairWaiting {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.pairWaiting,
+.requestRow,
+.checkCode {
+  margin-top: 14px;
+  padding: 14px;
+  background: #10111580;
+  border-radius: 9px;
+}
+.requestRow,
+.checkCode {
+  justify-content: space-between;
+  gap: 14px;
+}
+.requestRow > div:first-child {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.requestRow p {
+  margin: 0;
+}
+.requestRow code,
+.checkCode strong {
+  font: 600 19px/1.45 var(--mono);
+  letter-spacing: 1.5px;
+  color: var(--hot);
+}
+.pairWaiting,
+.checkCode {
+  font-size: 13px;
+  color: #e5d3c6;
+}
+.pairWaiting:before {
+  content: '';
+  display: inline-block;
+  background: var(--hot);
+  width: 7px;
+  height: 7px;
+  border-radius: 100%;
+}
+.agentPage .deviceRow {
+  align-items: flex-start;
+}
+.agentPage .deviceRow > svg {
+  margin-top: 2px;
+}
+.deviceActions {
+  margin-top: 9px;
+  gap: 4px;
+}
+.deviceActions button {
+  min-height: 28px;
+}
+.recentCall svg {
+  width: 14px;
+  height: 14px;
+}
+.agentPage .recentCall {
+  gap: 5px;
+}
+.agentPage #body .agentCheck[hidden] {
+  display: none;
+}
+@media (max-width: 480px) {
+  .agentStack .titleRow,
+  .pairingCard .titleRow {
+    gap: 6px;
+  }
+  .agentStack .titleRow > button,
+  .agentStack .titleRow > .primary {
+    font-size: 12px;
+    padding-inline: 7px;
+  }
+  .agentStack .deviceActions button {
+    padding: 5px 7px;
+  }
+  .agentCard.pairingCard {
+    margin-top: 12px;
+  }
+  .requestRow {
+    gap: 10px;
+  }
+}

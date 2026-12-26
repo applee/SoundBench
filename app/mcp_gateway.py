@@ -17,8 +17,10 @@ from mcp.server.lowlevel.helper_types import ReadResourceContents
 from mcp.server.stdio import stdio_server
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from mcp.server.transport_security import TransportSecuritySettings
+from starlette.requests import ClientDisconnect, Request
 from starlette.responses import Response, StreamingResponse
 
+from .agent_devices import PairBusy
 from .config import PORT, RELEASE, instance
 
 CREDENTIAL = ContextVar("credential")
@@ -27,9 +29,16 @@ BINDING = instance()
 
 
 def bridge(action, **values):
-    token = CREDENTIAL.get()
-    if not re.fullmatch(r"sb_[0-9a-f]{20}_[A-Za-z0-9_-]{43}", token):
-        raise PermissionError("缺少有效的 SoundBench 密钥")
+    headers = {
+        "X-SoundBench": "1",
+        "X-SoundBench-Instance": BINDING,
+        "Content-Type": "application/json",
+    }
+    if action != "pair":
+        token = CREDENTIAL.get()
+        if not re.fullmatch(r"sb_[0-9a-f]{20}_[A-Za-z0-9_-]{43}", token):
+            raise PermissionError("缺少有效的 SoundBench 密钥")
+        headers["Authorization"] = "Bearer " + token
     # No proxy settings, redirects, caller-supplied address, path or headers.
     conn = http.client.HTTPConnection("127.0.0.1", PORT, timeout=120)
     try:
@@ -37,14 +46,11 @@ def bridge(action, **values):
             "POST",
             "/api/agent-bridge",
             json.dumps(dict(values, action=action), ensure_ascii=False, allow_nan=False).encode(),
-            {
-                "X-SoundBench": "1",
-                "X-SoundBench-Instance": BINDING,
-                "Authorization": "Bearer " + token,
-                "Content-Type": "application/json",
-            },
+            headers,
         )
         r = conn.getresponse()
+        if r.status == 429:
+            raise PairBusy()
         if r.status == 403:
             raise PermissionError("密钥无效、已过期或无此权限")
         if r.status == 400:
@@ -145,6 +151,41 @@ def reject(code):
     )
 
 
+async def pair(scope, receive):
+    # A pair request never accepts bearer credentials or arbitrary management operations.
+    req = Request(scope, receive)
+    if req.method != "POST":
+        return reject(405)
+    if scope["scheme"] != "https" and scope["server"][0] != "127.0.0.1":
+        return reject(403)
+    if "authorization" in req.headers or "content-encoding" in req.headers:
+        return reject(400)
+    if req.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
+        return reject(415)
+    lengths = req.headers.getlist("content-length")
+    if len(lengths) != 1 or not re.fullmatch(r"[0-9]{1,10}", lengths[0]):
+        return reject(400)
+    if int(lengths[0]) > 2048:
+        return reject(413)
+    try:
+        body = await asyncio.wait_for(req.body(), timeout=5)
+        payload = json.loads(body.decode("utf-8"))
+        result = await invoke("pair", request=payload, source=req.client.host)
+        return Response(
+            json.dumps(result).encode(),
+            media_type="application/json",
+            headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+        )
+    except PairBusy:
+        return reject(429)
+    except PermissionError:
+        return reject(403)
+    except (ValueError, RecursionError, TimeoutError, ClientDisconnect):
+        return reject(400)
+    except RuntimeError:
+        return reject(503)
+
+
 class Endpoint:
     def __init__(self, authority, manager):
         self.authority = authority.encode("ascii")
@@ -162,6 +203,9 @@ class Endpoint:
         if scope["query_string"]:
             return await fail(400)
         path = scope["path"]
+        if path == "/pair":
+            response = await pair(scope, receive)
+            return await response(scope, receive, send)
         file = re.fullmatch(r"/files/([a-f0-9]{20})", path)
         if path != "/mcp" and not file:
             return await fail(404)
@@ -250,8 +294,11 @@ async def serve_http(config):
         async def on_tick(self, counter):
             return os.getppid() != config["parent"] or await super().on_tick(counter)
 
+    from .agent_discovery import advertise
+
     async with manager.run():
-        await Worker(options).serve()
+        with advertise(config):
+            await Worker(options).serve()
 
 
 def main():

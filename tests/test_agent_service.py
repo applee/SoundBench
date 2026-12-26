@@ -143,8 +143,22 @@ class AgentServiceTests(WorkspaceTest):
         with zipfile.ZipFile(kit) as z:
             self.assertEqual(
                 set(z.namelist()),
-                {"soundbench_client.py", "soundbench.crt", "soundbench.json", "README.md"},
+                {
+                    "soundbench_client.py",
+                    "soundbench_projects.py",
+                    "soundbench_install.py",
+                    "soundbench_discovery.py",
+                    "skills/soundbench/SKILL.md",
+                    "skills/soundbench/agents/openai.yaml",
+                    "Connect.cmd",
+                    "Connect.command",
+                    "binding.md",
+                    "soundbench.crt",
+                    "soundbench.json",
+                    "README.md",
+                },
             )
+            self.assertTrue((z.getinfo("Connect.command").external_attr >> 16) & 0o100)
             for f in z.namelist():
                 self.assertNotIn(self.key.read_bytes().strip(), z.read(f))
                 self.assertNotIn(b"PRIVATE KEY", z.read(f))
@@ -169,6 +183,68 @@ class AgentServiceTests(WorkspaceTest):
         self.assertFalse(self.cli("mcp", "status")["active"])
         self.cli("mcp", "start", "--self-signed", "--port", str(port))
         self.assertEqual(doctor().returncode, 0)
+
+    @unittest.skipUnless(os.environ.get("SOUNDBENCH_MCP_PYTHON"), "optional MCP environment")
+    def test_installed_pair_and_renew_via_cli(self):
+        import contextlib
+        import io
+        import zipfile
+        from argparse import Namespace
+        from unittest.mock import patch
+
+        import soundbench_client as connector
+
+        self.cli("mcp", "start", "--self-signed", "--port", str(test_service.free_port()))
+        kit = self.base / "client.zip"
+        self.cli("mcp", "kit", "--out", str(kit))
+        source = self.base / "kit"
+        with zipfile.ZipFile(kit) as z:
+            z.extractall(source)
+        args = Namespace(
+            config=source / "soundbench.json",
+            name="studio",
+            label="测试开发机",
+            repair=False,
+            skill=False,
+            renew=False,
+        )
+        install = connector.installer
+        log = io.StringIO()
+        original = connector.Client.pair_request
+
+        def approve(client, params):
+            reply = original(client, params)
+            if params["action"] == "begin":
+                code = reply["code"]
+                if "renew_token" in params:
+                    self.cli("mcp", "pair-renew", code, params["renew_token"][3:23])
+                else:
+                    self.cli("mcp", "pair-approve", code, "--name", args.label, "--scope", "studio")
+            return reply
+
+        with (
+            patch.dict(os.environ, {}),
+            patch.object(install, "clients_root", return_value=self.base / "profiles"),
+            patch.object(install, "codex_path", return_value=None),
+            patch.object(connector.Client, "pair_request", approve),
+            contextlib.redirect_stdout(log),
+            contextlib.redirect_stderr(log),
+        ):
+            self.cli("mcp", "pair-open")
+            install.install(connector.Client, args)
+            client = connector.Client(install.folder("studio") / "soundbench.json")
+            first = client.token()
+            self.cli("mcp", "pair-close")
+            install.install(connector.Client, args)
+            self.assertEqual(first, client.token())
+            args.renew = True
+            self.cli("mcp", "pair-open")
+            install.install(connector.Client, args)
+            self.assertEqual(first[:23], client.token()[:23])
+            self.assertNotEqual(first, client.token())
+            self.assertNotIn(first, log.getvalue())
+            self.assertNotIn(client.token(), log.getvalue())
+            self.assertEqual(len(self.cli("mcp", "status")["keys"]), 1)
 
     def test_local_linked_workspace_and_detach(self):
         from app.store import Studio

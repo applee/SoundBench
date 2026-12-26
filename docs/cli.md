@@ -4,9 +4,64 @@
 
 ## 智能体连接
 
-`./soundbench mcp --help` 列出 `status`、`start`、`stop`、`stdio`、`attach`、`detach`、`issue`、`revoke` 和 `kit`。跨机器使用独立的 MCP 端口、设备密钥和按编号交付，详见 [MCP 接入说明](agents.md)。
+以下 `./soundbench mcp` 命令在**制作主机**的仓库根目录运行。`./soundbench mcp --help` 可列出子命令。管理页面在本机工作台的「智能体连接」。原有固定地址、SSH 转发、stdio 和设备授权在 v0.11 仍然可用。权限和工作区示例见[主机接入说明](agents.md)。
 
-下面的工作台 API 只供可信本机使用，不能转发到其他设备。`/api/agents` 用于本机管理，`/api/agent-bridge` 和 `/api/agent-peer` 用于本机进程之间的通信。网络监听器只处理 `/mcp` 和有时效的 `/files/<download_id>`。
+### 启动并配对开发机
+
+下例适用于可信局域网。将 IP 换成主机实际的私有 IPv4，`DATA` 指向已挂载的数据目录。接入包写到仓库外的新文件。
+
+```bash
+DATA="$(cat .soundbench-data)"
+./soundbench mcp start --host 192.168.1.20 --port 8897 --self-signed
+./soundbench mcp kit --out "$DATA/SoundBench-Client.zip"
+```
+
+把接入包交给开发机。主机打开 5 分钟配对窗口后，在开发机运行包内的 `Connect.command`、`Connect.cmd` 或 `python3 soundbench_client.py install`。等开发机显示短码后，在主机查看 `pairing.requests`。
+
+```bash
+./soundbench mcp pair-open
+# 等开发机发起申请
+./soundbench mcp status
+```
+
+逐字核对两端短码，确认是预期设备后，将 `CODE` 替换为匹配的短码再批准。下面的示例允许在「渡口防线」生成，另外还可查询和下载授权时已登记的所有库。
+
+```bash
+./soundbench mcp pair-approve CODE --name 开发机A --scope generate --project 渡口防线 --all-assets --hours 720
+# 等开发机领取凭据并完成检查
+./soundbench mcp pair-close
+```
+
+不认识的申请用 `./soundbench mcp pair-deny CODE` 拒绝。关闭配对或超时将使未领取的申请失效。开发机安装、更新和检查见[客户端说明](client.md)。让 Codex 自动取回成品，还需在**开发机**确认各游戏的[项目绑定和输出目录](binding.md)。
+
+### 主机命令速查
+
+表中命令都以 `./soundbench mcp` 开头。`DEVICE_ID` 取自 `status` 的 `keys[].id`。`WORKSPACE_ID` 为登记的工作区编号。
+
+| 子命令 | 用途 |
+| --- | --- |
+| `status` | 查看服务地址、工作区、配对请求、设备授权及最近活动 |
+| `start [--host IP] [--port PORT]` | 默认仅监听 `127.0.0.1`。非回环地址须加 `--self-signed` 或 `--cert FILE --key FILE` |
+| `start --host IP --port PORT --self-signed --discovery` | 在 macOS 的指定私有局域网接口启用 Bonjour。需要重新下载接入包 |
+| `autostart enable`、`autostart status`、`autostart disable` | 可选的 Mac 登录恢复，启用前须启动发现模式。限制及换网处理见[自动发现与登录恢复](discovery.md) |
+| `stop` | 结束当前网络监听和配对。保留本机 stdio、已有设备授权和登录设置 |
+| `attach --name NAME --path DIR [--port PORT]`、`detach WORKSPACE_ID` | 登记或移除工作区。省略制作工作台端口时只读。新登记的库需新授权 |
+| `kit --out FILE` | 导出当前服务的开发机接入包，不含设备密钥 |
+| `pair-open`、`pair-close`、`pair-deny CODE` | 开放、结束配对或拒绝指定申请 |
+| `pair-approve CODE --name NAME` | 批准首次配对，权限参数同 `issue` |
+| `pair-renew CODE DEVICE_ID [--hours 720]` | 在开发机运行 `install --renew` 后，核对短码和 `renew_id` 再批准。领取时旧凭据失效，权限和任务归属不变 |
+| `rename DEVICE_ID --name NAME`、`pause DEVICE_ID`、`resume DEVICE_ID` | 改名或临时停用、恢复访问。暂停期间有效期照常计算 |
+| `revoke DEVICE_ID` | 撤销访问，不取消已提交的任务。再次授权将分配新的设备编号 |
+| `issue --name NAME --out FILE` | 手动签发密钥，写入仓库外的新私有文件。不要将密钥写在命令行中 |
+| `stdio [--token-file FILE]` | 本机 stdio 连接。省略文件时从 `SOUNDBENCH_TOKEN` 读取 |
+
+`issue` 和 `pair-approve` 都默认只读且有效期为 24 小时。可用 `--hours` 设置 1 至 8760 小时，用 `--max-pending` 设置 1 至 8 个排队名额，默认 4 个。按以下范围授权。
+
+- `--scope read --project 项目名` 可查询和下载。可重复传入 `--project`，也可用 `--all-assets` 读取现有登记库的全部素材。
+- `--scope generate --project 项目名` 可在指定项目生成。`--all-assets` 只扩大读取范围。
+- `--scope studio` 适合可信的自有开发机，可读取已登记库的全部素材，在可写工作区创建项目、添加预设声线并在已有或后续新建项目中生成。
+
+以下工作台 API 仅供可信本机使用，不要转发管理端口。`/api/agents` 用于本机管理，`/api/agent-bridge` 和 `/api/agent-peer` 用于本机进程通信。独立网络端口提供 `/mcp` 和有时效的 `/files/<download_id>`，另在配对窗口内接受 `POST /pair` 发起申请和查询结果。授权操作只在主机完成。
 
 ## 复用原声并追溯外部加工
 

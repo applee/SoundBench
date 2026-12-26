@@ -479,6 +479,8 @@ def add_voice_commands(commands):
 
 def run(args):
     cmd = args.cmd
+    if cmd == "mcp" and args.operation == "autostart" and args.autostart != "enable":
+        return mcp_cli.run(args, request, local_file)
     connect()
     if cmd == "mcp":
         return mcp_cli.run(args, request, local_file)

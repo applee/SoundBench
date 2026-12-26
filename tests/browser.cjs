@@ -617,6 +617,16 @@ async function test() {
           )
       )
     );
+    await $('[data-rename]').first().click();
+    await $('#newLabel').fill('剪辑室 <Mac>');
+    await $('#saveLabel').click();
+    await page.getByText('剪辑室 <Mac>', { exact: true }).waitFor();
+    await $('[data-state]').first().click();
+    await $('#togglePause').click();
+    await page.getByText('已暂停', { exact: true }).waitFor();
+    await $('[data-state]').first().click();
+    await $('#togglePause').click();
+    await page.getByText('已授权', { exact: true }).waitFor();
     for (const width of [320, 390, 768, 1130, 1440]) {
       await page.setViewportSize({ width, height: 860 });
       assert(

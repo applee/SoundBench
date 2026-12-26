@@ -1,0 +1,4 @@
+interface:
+  display_name: "SoundBench"
+  short_description: "Bind game projects and deliver verified SoundBench audio"
+  default_prompt: "Use $soundbench to find audio for this game and fetch the selected assets."

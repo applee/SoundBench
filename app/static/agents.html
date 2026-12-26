@@ -15,7 +15,7 @@
     <header>
       <div class="agentFrame topLine">
         <a href="/" class="brand"
-          ><img src="/icon.svg" width="34" height="34" alt="" />SoundBench <small>v0.10</small></a
+          ><img src="/icon.svg" width="34" height="34" alt="" />SoundBench <small>v0.11</small></a
         >
         <div class="spacer"></div>
         <a href="/models" class="modelLink"><i data-i="chip"></i>模型管理</a>
@@ -26,7 +26,7 @@
       <div class="agentIntro">
         <div>
           <h1>智能体连接</h1>
-          <p>在其他开发机上调用本机模型，按项目检索、制作和下载音频。</p>
+          <p>连接开发机，用 Codex 查询、制作和取回游戏音频。</p>
         </div>
         <button id="agentHelp" class="soft"><i data-i="help"></i>接入指南</button>
       </div>
@@ -51,15 +51,26 @@
           <button id="copyEndpoint" class="small"><i data-i="copy"></i>复制地址</button>
         </div>
       </section>
+      <section class="agentCard pairingCard" aria-labelledby="pairTitle" id="pairCard" hidden>
+        <div class="titleRow">
+          <h2 id="pairTitle">配对开发机</h2>
+          <span class="agentTag write" id="countdown" role="timer"></span>
+          <div class="spacer"></div>
+          <button class="small" id="pairClose">结束配对</button>
+        </div>
+        <p>将接入包交给可信开发机，解压后运行 Connect.command 或 Connect.cmd。两端短码一致后，在这里授权。</p>
+        <div id="requestList" aria-live="polite"></div>
+      </section>
       <div class="agentLayout">
         <div class="agentStack">
           <section class="agentCard">
             <div class="titleRow">
-              <h2>设备密钥 <span id="keyCount" class="count"></span></h2>
+              <h2>开发机 <span id="keyCount" class="count"></span></h2>
               <div class="spacer"></div>
-              <button class="primary" id="newKey" disabled><i data-i="plus"></i>新建密钥</button>
+              <button class="small" id="newKey" disabled>手动发钥</button>
+              <button class="primary" id="pairOpen" disabled><i data-i="plus"></i>添加开发机</button>
             </div>
-            <p>每台设备单独授权。撤销后，新的请求和下载会立即被拒绝。</p>
+            <p id="pairHint">每台设备单独授权，可随时暂停或撤销。</p>
             <div id="deviceList"></div>
           </section>
           <section class="agentCard">
@@ -77,15 +88,17 @@
           <details class="agentCard quickStart" open>
             <summary>在另一台电脑使用 Codex</summary>
             <ol>
-              <li>启动局域网 HTTPS，下载接入包。为每台电脑新建一把设备密钥，单独传递。</li>
-              <li>解压到固定目录，在该目录运行下方命令。密钥只在终端提示时输入。</li>
+              <li>下载接入包并传到开发机，然后点击「添加开发机」。</li>
+              <li>解压后双击 Connect.command 或 Connect.cmd，也可让 Codex 运行下方命令。</li>
+              <li>核对两端短码并授权。连接成功后新建 Codex 会话。</li>
             </ol>
             <div class="connectLine">
-              <code>python3 soundbench_client.py setup</code
+              <code>python3 soundbench_client.py install</code
               ><button class="small" id="copySetup" title="复制安装命令"><i data-i="copy"></i></button>
             </div>
             <p>
-              Windows 用 <code>py -3</code> 代替 <code>python3</code>。连接后，让 Codex 先列出可访问的项目。
+              需要 Python 3.11+。Windows 用 <code>py -3</code>。在开发机用
+              <code>bind</code> 绑定仓库后，可直接取回素材。
             </p>
           </details>
         </div>

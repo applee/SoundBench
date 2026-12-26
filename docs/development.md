@@ -10,7 +10,8 @@
 - `app/model_library.py` 负责本机检查、预览和复用决策。`model_transfers.py` 管理安装任务。`model_store.py` 在模型库独占锁下登记完整目录并一次写入启用指针。`model_manager.py` 提供界面和 CLI 共用的操作与独立试音。
 - `app/models.py` 注册任务能力、文件检查和项目偏好。`app/music.py` 在整采样帧上计算分段、交叉淡化和接缝试听。`app/static/music.js` 使用 Web Audio 播放服务器渲染的实际结果。
 - `app/transfer.py` 处理旧库预检、复制、校验、工作区备份和恢复。迁移代码与具体游戏、角色和目录无关。
-- `app/agent_service.py` 托管独立的 `app/mcp_gateway.py`。MCP SDK 只在可选进程中导入。`app/agents.py` 按设备授权分派，`app/agent_tools.py` 定义参数。`agent_libraries.py` 只读登记库并将授权项目操作转给同一安装下的工作台。`agent_files.py` 发放短期下载编号。`agent_jobs.py` 复用原任务持久化和队列。`soundbench_client.py` 是可独立复制的远程客户端。
+- `app/agent_service.py` 托管独立的 `app/mcp_gateway.py`。MCP SDK 只在可选进程中导入。`app/agents.py` 按设备授权分派，`app/agent_tools.py` 定义参数。`agent_libraries.py` 只读登记库并将授权项目操作转给同一安装下的工作台。`agent_files.py` 发放短期下载编号。`agent_jobs.py` 复用原任务持久化和队列。`agent_devices.py` 的配对窗口在内存中运行，`agent_keys.py` 单独持久化授权和使用统计。`agent_discovery.py` 和 `agent_startup.py` 负责可选的 Bonjour 发布和登录恢复。
+- `agent_pairing.py` 根据当前监听地址导出接入包。开发机端 `soundbench_client.py`、`soundbench_install.py`、`soundbench_discovery.py` 和 `soundbench_projects.py` 只依赖标准库，必须一起交付。在本机处理 `soundbench_local_*` 请求，远程目录不得提供同名工具。绑定和历史属于开发机本地状态，游戏仓库只同步项目配置和经选择的交付物。
 - `app/server.py` 只监听本机地址。`app/control.py` 检查工作区和端口身份，`app/cli.py` 复用 HTTP 接口。离线维护命令直接处理工作区。`service` 和 `soundbench` 读取本机配置。
 - `app/static/` 为原生 HTML、CSS、JavaScript，无前端构建步骤。`core.js` 提供状态、图标和请求函数，`player.js` 负责播放编辑，`generator.js` 负责生成，`inspector.js` 负责关系与标注，`app.js` 负责检索、项目和页面启动。
 - `app/dsp.py` 负责本地 WAV 处理。`app/prompts.py` 提供本地词表与可选翻译。`app/jobs.py` 串行管理批次，`app/engine.py` 在独立子进程加载可选推理库。
@@ -39,7 +40,7 @@ export SOUNDBENCH_PYTHON="$DATA/.venv/bin/python"
 
 ```bash
 "$SOUNDBENCH_PYTHON" -B -m unittest discover -s tests -p 'test_agent*.py' -v
-"$SOUNDBENCH_PYTHON" -B -m unittest tests.test_mcp_client -v
+"$SOUNDBENCH_PYTHON" -B -m unittest tests.test_mcp_client tests.test_mcp_projects tests.test_client_setup -v
 ```
 
 协议测试在临时工作区通过回环地址同时运行官方 SDK 的多个客户端，检查授权范围、跨库访问、项目资源、HTTPS、stdio、传输和撤销。未设置可选解释器时跳过相应测试。实机模型加载、局域网防火墙和另一台物理设备的连接需分别验证。
