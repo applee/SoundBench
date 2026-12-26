@@ -4,9 +4,18 @@
 
 听到一声撞击，可以从游戏事件找到成品、试听它用到的原料、查看录入的制作配方，再用原提示词和种子试制新声音。多个项目可共用一个 WAV，各自保存剪辑、分组、标签和用途。
 
-SoundBench is a local audio workbench for game developers. Search by prompt, seed, file or gameplay cue, audition a mix and its sources, and reuse one immutable recording in multiple projects. The core runs without a model or cloud account. On Apple silicon you can also generate sound effects, instrumental music, Mandarin character dialogue and narration locally. Design original voices or reuse authorized samples, then record a script and select takes by line ID. Direct each phrase, compare acting guides against the original voice, and audition level-matched takes in random order. Retake a single phrase, combine takes without regenerating locked audio and compare the dialogue against music and sound effects. The current interface is in Chinese.
+SoundBench is a local audio workbench for game developers. Search by prompt, seed, file or gameplay cue, audition a mix and its sources, and reuse one immutable recording in multiple projects. The core runs without a model or cloud account. On Apple silicon you can also generate sound effects, instrumental music, Mandarin character dialogue and narration locally. Design original voices or reuse authorized samples, then record a script and select takes by line ID. Direct each phrase, compare acting guides against the original voice, and audition level-matched takes in random order. Retake a single phrase, combine takes without regenerating locked audio and compare the dialogue against music and sound effects. A separate, opt-in MCP server lets Codex clients search, generate, mix and download audio across workspaces using scoped device keys. The current interface is in Chinese.
 
-## v0.9
+## v0.10 · 多台开发机共用工作台
+
+- **[Codex 与原生 MCP](docs/agents.md)**　支持本机 stdio、SSH 隧道和局域网 HTTPS。主机继续保管模型、声线和素材。其他开发机可以使用轻量[接入包](docs/client.md)。
+- **[按设备授权](docs/agents.md#3-接入工作区按设备授权)**　可只读、只允许指定项目生成，也可让可信设备新建项目并在已有项目中制作。每台设备分配独立的时效密钥，随时撤销。
+- **共享制作**　跨库查找原件、按摘要去重、按角色生成台词、排队、取消、补录和防重复提交。按编号下载 WAV 或带校验清单及字幕的 ZIP。
+- **共用推理设备**　多个工作区使用同一数据目录时，生成进程串行运行。已有工作台和生成历史可以继续使用。
+
+网络服务默认关闭。先完成下方的本地启动，再按[安装说明](docs/agents.md)配置独立 MCP 环境。进入[智能体连接](http://127.0.0.1:8797/agents)管理设备和工作区。
+
+## v0.9 · 台词编辑与混音
 
 - **[局部重录](docs/voice.md#局部重录)**　只让模型重读选中的分句。起句和其他已满意的片段保留原始采样，随时可以返回来源。
 - **[角色表演对照](docs/voice.md#声线保护)**　用六档权重控制原声与排练的影响，按角色版本保存首选和对照档。同一对候选共用种子。
@@ -36,9 +45,9 @@ SoundBench is a local audio workbench for game developers. Search by prompt, see
 - **批量交付**　预检路径和实际 WAV 摘要，生成全量或增量包。输出始终留在本地工作区。
 - **配乐台**　按实际波形标记循环区、校准节拍网格、试听跨接点，叠加项目音效检查听感。将前奏、循环和尾奏分开导出，附采样帧数和来源清单。
 
-v0.9 支持音效、循环配乐、纯器乐主题曲、中文角色台词和旁白。生成在本机运行，未接入歌词演唱或云端推理。仓库不含模型权重或真人声音。请确认有权使用样声及文本，备份中的样声和授权记录需妥善保管。
+v0.10 支持音效、循环配乐、纯器乐主题曲、中文角色台词和旁白。生成在本机运行，未接入歌词演唱或云端推理。仓库不含模型权重或真人声音。请确认有权使用样声及文本，备份中的样声和授权记录需妥善保管。
 
-从 v0.1 到 v0.7 的任一版本升级时先停服务并按[迁移指南](docs/migration.md)备份。沿用原工作区和模型目录，无需重新导入。模型库独立于工作区备份，请另行保留。
+从 v0.1 到 v0.9 的任一版本升级时先停服务并按[迁移指南](docs/migration.md)备份。沿用原工作区和模型目录，无需重新导入。模型库独立于工作区备份，请另行保留。
 
 ## 启动
 
@@ -106,6 +115,8 @@ printf '%s\n' "$DATA" > .soundbench-data
 3. 在[配乐台](http://127.0.0.1:8797/music)拖动标记。先试听原始接缝，再试交叉淡化。导出后可逐段下载 WAV，或用访达打开包含清单的目录。
 
 ## 深入使用
+
+- [MCP 和多机接入](docs/agents.md) 包括权限、部署、工作区、工具参数、队列和下载。
 
 - [配乐台](docs/music.md) 包括提示词、节拍、小节、循环衔接和分段导出。
 - [合成、视频复听和交付](docs/production.md) 包括配方、版本审核、片段和增量包。

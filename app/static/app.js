@@ -1,5 +1,6 @@
 'use strict';
 
+click('agentAccess', () => location.assign('/agents'));
 const params = new URLSearchParams(location.search);
 const scenes = ['library', 'cue', 'create'];
 let debounce,

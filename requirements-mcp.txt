@@ -1,0 +1,5 @@
+# Optional, separate from the MLX environment. Python 3.11+.
+mcp==1.30.0
+cryptography==51.0.1
+starlette==1.11.2
+uvicorn==0.58.0

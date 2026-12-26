@@ -5,6 +5,12 @@
 !.env.example
 *.local.json
 .venv*
+.mcp-venv/
+*.key
+*.pem
+*.crt
+*.token
+*.p12
 venv/
 __pycache__/
 *.py[cod]

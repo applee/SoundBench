@@ -288,6 +288,7 @@ class Catalog:
         at=None,
         tolerance=0.1,
         order="new",
+        owner_only=False,
     ):
         numeric(limit, 1, 100, "分页大小", True)
         numeric(offset, 0, 2**31 - 1, "分页起点", True)
@@ -295,6 +296,8 @@ class Catalog:
             raise ValueError("未知的搜索字段或排序方式")
         term = norm(text(q, 1024, False))
         conditions, params = [], []
+        if owner_only:
+            conditions.append("d.priority=0")
         if usage == "background":
             conditions.append("a.type NOT IN ('voice','narration')")
             usage = ""

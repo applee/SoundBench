@@ -14,6 +14,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
+from . import mcp_cli
 from .config import HOME, MODELS, instance
 from .config import URL as SERVICE_URL
 from .records import ident
@@ -479,6 +480,8 @@ def add_voice_commands(commands):
 def run(args):
     cmd = args.cmd
     connect()
+    if cmd == "mcp":
+        return mcp_cli.run(args, request, local_file)
     if cmd == "voice":
         return voice_command(args)
     if cmd == "model":
@@ -774,6 +777,7 @@ def parser():
     action.add_argument("--export", action="store_true")
     add_voice_commands(commands)
     add_model_commands(commands)
+    mcp_cli.commands(commands)
     registry = commands.add_parser("models", help="列出本地模型、任务能力、修订和项目默认值")
     registry.add_argument("--project", default="")
     registry.add_argument("--verify", action="store_true", help="读取权重并与来源清单核对")

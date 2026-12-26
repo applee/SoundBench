@@ -15,8 +15,8 @@ from .config import HOME, PORT, URL, exclusive_workspace, instance, require_work
 from .records import BASE, directory, safe_path
 
 
-def request(stop=False):
-    conn = http.client.HTTPConnection("127.0.0.1", PORT, timeout=4)
+def request(stop=False, *, timeout=4):
+    conn = http.client.HTTPConnection("127.0.0.1", PORT, timeout=timeout)
     try:
         if stop:
             conn.request(
@@ -52,6 +52,7 @@ def launch(runtime):
     path = safe_path(logs, "server.log")
     temp = directory(directory(runtime, "cache"), "tmp")
     env = dict(os.environ, TMPDIR=str(temp), TMP=str(temp), TEMP=str(temp))
+    env.pop("SOUNDBENCH_TOKEN", None)
     with path.open("ab") as log:
         proc = subprocess.Popen(
             [sys.executable, "-u", "-B", "-m", "app.server"],
@@ -66,7 +67,9 @@ def launch(runtime):
     for _ in range(200):
         if proc.poll() is not None:
             raise SystemExit(f"启动失败，工作区可能正在使用。日志位于 {path}")
-        if request():
+        # The new process can bind before indexing a cold external disk. Keep
+        # ordinary status and identity checks short when no launch is underway.
+        if request(timeout=30):
             return
         time.sleep(0.15)
     raise SystemExit(f"启动超时，请查看 {path}")

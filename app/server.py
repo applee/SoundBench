@@ -23,7 +23,8 @@ from . import (
     voice_mix,
     voice_refs,
 )
-from .config import HOME, HOST, PORT, RELEASE, exclusive_workspace, instance, model_info
+from .agent_service import AgentService
+from .config import DATA, HOME, HOST, PORT, RELEASE, exclusive_workspace, instance, model_info
 from .jobs import Runner, translate_prompt
 from .model_manager import Manager
 from .records import BASE, ident, text
@@ -49,6 +50,9 @@ FILES = {
     "/voice_takes.js": ("voice_takes.js", "text/javascript"),
     "/voice.js": ("voice.js", "text/javascript"),
     "/voice.css": ("voice.css", "text/css"),
+    "/agents": ("agents.html", "text/html"),
+    "/agents.js": ("agents.js", "text/javascript"),
+    "/agents.css": ("agents.css", "text/css"),
     "/models": ("models.html", "text/html"),
     "/models.css": ("models.css", "text/css"),
     "/models.js": ("models.js", "text/javascript"),
@@ -153,6 +157,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_data((BASE / "app" / "static" / f).read_bytes(), mime)
             if route == "/api/state":
                 return self.send_data(db.snapshot(arg("since")))
+            if route == "/api/agents":
+                return self.send_data(self.server.agents.status())
             if route == "/api/ping":
                 return self.send_data(
                     dict(
@@ -160,6 +166,7 @@ class Handler(BaseHTTPRequestHandler):
                         instance=self.server.identity,
                         workspace=db.workspace_id,
                         release=RELEASE,
+                        agent_peer=True,
                         pid=os.getpid(),
                     )
                 )
@@ -340,7 +347,14 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send_data(item)
             limit = (
                 512 * 1024
-                if route in ("/api/deliver", "/api/voice-batches/plan", "/api/voice-batches/start")
+                if route
+                in (
+                    "/api/agent-bridge",
+                    "/api/agent-peer",
+                    "/api/deliver",
+                    "/api/voice-batches/plan",
+                    "/api/voice-batches/start",
+                )
                 else 32768
             )
             if size > limit or self.headers.get_content_type() != "application/json":
@@ -348,6 +362,14 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(size))
             if not isinstance(data, dict):
                 raise ValueError("请提供对象参数")
+            if route in ("/api/agents", "/api/agent-bridge", "/api/agent-peer"):
+                if self.headers.get("X-SoundBench-Instance") != self.server.identity:
+                    return self.send_data({"error": "请先刷新当前工作区"}, code=403)
+                if route == "/api/agent-peer":
+                    return self.server.agents.bridge(self, data, peer=True)
+                if route == "/api/agent-bridge":
+                    return self.server.agents.bridge(self, data)
+                return self.send_data(self.server.agents.manage(data))
             if route == "/api/model-manager":
                 if self.headers.get("X-SoundBench-Instance") != self.server.identity:
                     return self.send_data({"error": "请先刷新当前工作区"}, code=403)
@@ -519,8 +541,9 @@ def main():
         httpd.daemon_threads = False
         httpd.identity = instance()
         httpd.studio = Studio(HOME)
-        httpd.runner = Runner(httpd.studio)
+        httpd.runner = Runner(httpd.studio, device_root=DATA)
         httpd.manager = Manager(httpd.studio, httpd.runner)
+        httpd.agents = AgentService(httpd.runner)
         print("SoundBench http://" + HOST, flush=True)
 
         def stop(*_):
@@ -536,6 +559,7 @@ def main():
         try:
             httpd.serve_forever(0.15)
         finally:
+            httpd.agents.gateway.stop()
             httpd.manager.transfers.close()
 
 

@@ -9,7 +9,7 @@ from pathlib import Path
 
 from .records import BASE, SCHEMA, ident, read_json
 
-RELEASE = "0.9.0"
+RELEASE = "0.10.0"
 DATA = Path(os.environ.get("SOUNDBENCH_DATA", "~/SoundBenchData")).expanduser().absolute()
 HOME = Path(os.environ.get("SOUNDBENCH_HOME", DATA / "workspace")).expanduser().absolute()
 MODELS = Path(os.environ.get("SOUNDBENCH_MODELS", DATA / "models")).expanduser().absolute()
@@ -42,7 +42,10 @@ def require_workspace(path=HOME):
 
 def instance():
     """A restored backup has the original logical ID, but must not control that running server."""
-    root = require_workspace()
+    return instance_for(require_workspace())
+
+
+def instance_for(root):
     marker = read_json(root / "workspace.json")
     return sha256(f"{root}\n{BASE}\n{marker['id']}".encode()).hexdigest()[:24]
 

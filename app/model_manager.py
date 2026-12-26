@@ -137,7 +137,8 @@ class Manager:
                 raise ValueError("请等待生成或试音任务完成")
             self.runner.probing = True
         try:
-            yield
+            with self.runner.device():
+                yield
         finally:
             with self.db.lock:
                 self.runner.probing = False

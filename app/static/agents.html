@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>智能体连接 · SoundBench</title>
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/agents.css" />
+    <script defer src="/core.js"></script>
+    <script defer src="/agents.js"></script>
+  </head>
+  <body class="agentPage">
+    <header>
+      <div class="agentFrame topLine">
+        <a href="/" class="brand"
+          ><img src="/icon.svg" width="34" height="34" alt="" />SoundBench <small>v0.10</small></a
+        >
+        <div class="spacer"></div>
+        <a href="/models" class="modelLink"><i data-i="chip"></i>模型管理</a>
+        <a href="/"><i data-i="left"></i>返回工作台</a>
+      </div>
+    </header>
+    <main class="agentFrame">
+      <div class="agentIntro">
+        <div>
+          <h1>智能体连接</h1>
+          <p>在其他开发机上调用本机模型，按项目检索、制作和下载音频。</p>
+        </div>
+        <button id="agentHelp" class="soft"><i data-i="help"></i>接入指南</button>
+      </div>
+      <div id="agentError" hidden role="alert"></div>
+      <section class="agentCard endpointCard" aria-label="MCP 服务">
+        <div class="signalBox">
+          <div class="signalGlyph" aria-hidden="true"><i data-i="network"></i></div>
+          <div>
+            <div class="titleRow">
+              <h2>MCP 服务</h2>
+              <span id="transportState" role="status">读取中</span>
+            </div>
+            <p id="transportHint">正在检查本机环境…</p>
+          </div>
+        </div>
+        <div class="connectionActions">
+          <button class="soft" id="getKit" hidden><i data-i="pack"></i>下载接入包</button>
+          <button id="toggleGateway" class="primary" disabled>启动服务</button>
+        </div>
+        <div class="connectLine" id="endpointRow" hidden>
+          <span id="transportType">Streamable HTTP</span><code id="endpoint"></code>
+          <button id="copyEndpoint" class="small"><i data-i="copy"></i>复制地址</button>
+        </div>
+      </section>
+      <div class="agentLayout">
+        <div class="agentStack">
+          <section class="agentCard">
+            <div class="titleRow">
+              <h2>设备密钥 <span id="keyCount" class="count"></span></h2>
+              <div class="spacer"></div>
+              <button class="primary" id="newKey" disabled><i data-i="plus"></i>新建密钥</button>
+            </div>
+            <p>每台设备单独授权。撤销后，新的请求和下载会立即被拒绝。</p>
+            <div id="deviceList"></div>
+          </section>
+          <section class="agentCard">
+            <div class="titleRow">
+              <h2>生成队列</h2>
+              <span id="pendingCount" class="count"></span>
+              <div class="spacer"></div>
+              <button id="refreshAgents" class="small" title="刷新连接和任务">
+                <i data-i="history"></i>刷新
+              </button>
+            </div>
+            <p>本工作区的智能体任务与本机共用推理设备，按客户端轮流处理。</p>
+            <div id="agentJobs"></div>
+          </section>
+          <details class="agentCard quickStart" open>
+            <summary>在另一台电脑使用 Codex</summary>
+            <ol>
+              <li>启动局域网 HTTPS，下载接入包。为每台电脑新建一把设备密钥，单独传递。</li>
+              <li>解压到固定目录，在该目录运行下方命令。密钥只在终端提示时输入。</li>
+            </ol>
+            <div class="connectLine">
+              <code>python3 soundbench_client.py setup</code
+              ><button class="small" id="copySetup" title="复制安装命令"><i data-i="copy"></i></button>
+            </div>
+            <p>
+              Windows 用 <code>py -3</code> 代替 <code>python3</code>。连接后，让 Codex 先列出可访问的项目。
+            </p>
+          </details>
+        </div>
+        <section class="agentCard agentLibraries">
+          <div class="titleRow">
+            <h2>工作区 <span id="libraryCount" class="count"></span></h2>
+            <div class="spacer"></div>
+            <button id="addLibrary" class="soft small" disabled><i data-i="plus"></i>接入</button>
+          </div>
+          <p>可以跨库查找素材。同名项目会按工作区区分，文件保留在原位。</p>
+          <div id="libraryList"></div>
+          <div class="agentNote">
+            <i data-i="info"></i
+            ><span>新增工作区仅供新授权的设备使用。移除连接会保留全部素材和制作记录。</span>
+          </div>
+        </section>
+      </div>
+    </main>
+    <dialog id="modal" aria-labelledby="modalTitle">
+      <div class="modalHeading">
+        <h2 id="modalTitle"></h2>
+        <button id="close" class="icon" title="关闭"><i data-i="close"></i></button>
+      </div>
+      <div id="body"></div>
+    </dialog>
+    <div role="status" id="toast" hidden></div>
+  </body>
+</html>

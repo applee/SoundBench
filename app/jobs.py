@@ -1,16 +1,20 @@
 """Serial batches in separate Metal processes, safe cancellation from UI or CLI."""
 
+import fcntl
 import json
 import queue
 import secrets
 import subprocess
 import sys
 import threading
+import time
 import traceback
+from collections import OrderedDict, deque
+from contextlib import contextmanager
 from importlib.metadata import version
 
 from . import audition, models, speech, voice_edit, voice_refs
-from .records import BASE, category, key, label, now, numeric, text
+from .records import BASE, category, key, label, now, numeric, safe_path, text
 
 
 def translate_prompt(raw):
@@ -33,10 +37,48 @@ def music_caption(base, settings):
     return text(". ".join(parts) + ".", 2000)
 
 
+class JobQueue(queue.Queue):
+    """Round-robin between clients. Each lane, including the local UI, stays FIFO."""
+
+    def _init(self, maxsize):
+        self.queue = OrderedDict()
+        self.last = None
+        self.last_model = None
+        self.grouped = False
+
+    def _qsize(self):
+        return sum(map(len, self.queue.values()))
+
+    def _put(self, item):
+        client = item.get("agent", {}).get("client", "local")
+        self.queue.setdefault(client, deque()).append(item)
+
+    def _get(self):
+        if len(self.queue) > 1 and next(iter(self.queue)) == self.last:
+            self.queue.move_to_end(self.last)
+        # At most one model match may pass the oldest lane. Never reorder a client's rows.
+        first = next(iter(self.queue))
+        selected = first
+        if self.last_model and not self.grouped:
+            selected = next(
+                (name for name, lane in self.queue.items() if lane[0].get("model") == self.last_model),
+                first,
+            )
+        self.grouped = selected != first
+        self.last = selected
+        lane = self.queue.pop(selected)
+        task = lane.popleft()
+        self.last_model = task.get("model")
+        if lane:
+            self.queue[self.last] = lane
+        return task
+
+
 class Runner:
-    def __init__(self, studio):
+    def __init__(self, studio, *, device_root=None):
+        self.device_root = device_root
         self.db = studio
-        self.q = queue.Queue()
+        self.q = JobQueue()
         self._file_checks = {}
         self.current = None
         self.process = None
@@ -278,23 +320,51 @@ class Runner:
                 self.db.save_job(j)
             return self.lookup(job_id)
 
+    @contextmanager
+    def device(self, job=None):
+        """One Metal process per data directory, across independently running workspaces."""
+        if self.device_root is None:
+            yield True
+            return
+        from .config import outside_code
+
+        root = outside_code(self.device_root)
+        root.mkdir(parents=True, exist_ok=True)
+        with safe_path(root, ".soundbench-inference.lock").open("a") as lock:
+            while True:
+                if job is not None and (job["status"] == "cancelled" or self.closing):
+                    yield False
+                    return
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if job is None:
+                        raise ValueError("其他工作区正在生成或试音，请稍后重试") from None
+                    time.sleep(0.15)
+            yield True
+
     def loop(self):
         while True:
             job = self.q.get()
             try:
-                self.run(job)
+                with self.device(job) as acquired:
+                    if acquired:
+                        try:
+                            self.run(job)
+                        finally:
+                            proc = self.process
+                            if proc:
+                                if proc.poll() is None:
+                                    proc.kill()
+                                proc.wait()
+                                proc.stdout.close()
             except Exception as e:
                 traceback.print_exc()
                 with self.db.lock:
                     if job["status"] != "cancelled":
                         job.update(status="error", error=str(e)[:350])
             finally:
-                proc = self.process
-                if proc:
-                    if proc.poll() is None:
-                        proc.kill()
-                    proc.wait()
-                    proc.stdout.close()
                 for i in range(4 if "audition" in job else job["count"]):
                     (self.db.runtime / (job["id"] + "-" + str(i) + ".wav")).unlink(missing_ok=True)
                 with self.db.lock:

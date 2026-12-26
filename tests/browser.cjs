@@ -596,6 +596,40 @@ async function test() {
     await $('#closeMix').click();
     await $('#restoreTake').click();
     await page.waitForFunction(() => !document.getElementById('restoreTake'));
+    await page.goto(url);
+    await $('#agentAccess').click();
+    await $('#newKey:enabled').waitFor();
+    await $('#newKey').click();
+    await $('#keyLabel').fill('书房 <录音机>');
+    await $('#keyScope').selectOption('studio');
+    await $('#createKey').click();
+    await $('#secret').waitFor();
+    assert(await $('#secret').evaluate((node) => /^sb_[a-f0-9]{20}_[a-zA-Z0-9_-]{43}$/.test(node.value)));
+    await $('#close').click();
+    await $('#secret').waitFor({ state: 'detached' });
+    await $('[data-revoke]').first().waitFor();
+    assert.match(await $('#deviceList').innerText(), /书房 <录音机>/);
+    assert(
+      await page.evaluate(
+        () =>
+          ![JSON.stringify(localStorage), JSON.stringify(sessionStorage), document.body.textContent].some(
+            (t) => /sb_[a-f0-9]{20}_/.test(t)
+          )
+      )
+    );
+    for (const width of [320, 390, 768, 1130, 1440]) {
+      await page.setViewportSize({ width, height: 860 });
+      assert(
+        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+        'agents ' + width
+      );
+    }
+    await $('[data-revoke]').first().click();
+    await $('#confirmRevoke').click();
+    await $('[data-revoke]').first().waitFor({ state: 'detached' });
+    await $('#agentHelp').click();
+    await $('#body code').first().waitFor();
+    await $('#close').click();
     assert(requests.every((u) => u.startsWith(url) || u.startsWith('blob:') || u.startsWith('data:')));
     assert.deepEqual(errors, []);
     console.log(

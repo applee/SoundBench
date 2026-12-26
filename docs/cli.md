@@ -2,6 +2,12 @@
 
 从仓库根目录使用 `./soundbench --help`。命令行按需启动本工作区的服务，输出 JSON。导入 WAV 的相对路径以调用时的当前目录为准。CLI 只向回环地址发请求。仅手动检查更新和显式下载或续传时，服务会访问公开模型源。
 
+## 智能体连接
+
+`./soundbench mcp --help` 列出 `status`、`start`、`stop`、`stdio`、`attach`、`detach`、`issue`、`revoke` 和 `kit`。跨机器使用独立的 MCP 端口、设备密钥和按编号交付，详见 [MCP 接入说明](agents.md)。
+
+下面的工作台 API 只供可信本机使用，不能转发到其他设备。`/api/agents` 用于本机管理，`/api/agent-bridge` 和 `/api/agent-peer` 用于本机进程之间的通信。网络监听器只处理 `/mcp` 和有时效的 `/files/<download_id>`。
+
 ## 复用原声并追溯外部加工
 
 假设本地有石块落水、溅水两份原料，以及用其他软件混好的成品。先导入原料。下面用 Python 从返回的 JSON 中提取 ID，也可直接复制结果里的 `id`。

@@ -16,6 +16,8 @@ const directionLabel = (part) =>
   (part.stress ? ' · 重音「' + part.stress + '」' : '') +
   (part.pause_ms && !part.segments ? ' · ' + part.pause_ms + ' ms' : '');
 const shapes = {
+  network: 'M8 5h8v6H8zM12 11v4m-7 3v-3h14v3M3 18h4v3H3zm14 0h4v3h-4z',
+  device: 'M3 4h18v13H3zM8 21h8m-4-4v4',
   mic: 'M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0zM5 10v1a7 7 0 0 0 14 0v-1M12 18v4M8 22h8',
   chip: 'M5 5h14v14H5zM9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3',
   drive: 'M3 13h18v7H3zM3 13l3-9h12l3 9M6 16.5h.2M10 16.5h.2',

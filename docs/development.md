@@ -10,6 +10,7 @@
 - `app/model_library.py` 负责本机检查、预览和复用决策。`model_transfers.py` 管理安装任务。`model_store.py` 在模型库独占锁下登记完整目录并一次写入启用指针。`model_manager.py` 提供界面和 CLI 共用的操作与独立试音。
 - `app/models.py` 注册任务能力、文件检查和项目偏好。`app/music.py` 在整采样帧上计算分段、交叉淡化和接缝试听。`app/static/music.js` 使用 Web Audio 播放服务器渲染的实际结果。
 - `app/transfer.py` 处理旧库预检、复制、校验、工作区备份和恢复。迁移代码与具体游戏、角色和目录无关。
+- `app/agent_service.py` 托管独立的 `app/mcp_gateway.py`。MCP SDK 只在可选进程中导入。`app/agents.py` 按设备授权分派，`app/agent_tools.py` 定义参数。`agent_libraries.py` 只读登记库并将授权项目操作转给同一安装下的工作台。`agent_files.py` 发放短期下载编号。`agent_jobs.py` 复用原任务持久化和队列。`soundbench_client.py` 是可独立复制的远程客户端。
 - `app/server.py` 只监听本机地址。`app/control.py` 检查工作区和端口身份，`app/cli.py` 复用 HTTP 接口。离线维护命令直接处理工作区。`service` 和 `soundbench` 读取本机配置。
 - `app/static/` 为原生 HTML、CSS、JavaScript，无前端构建步骤。`core.js` 提供状态、图标和请求函数，`player.js` 负责播放编辑，`generator.js` 负责生成，`inspector.js` 负责关系与标注，`app.js` 负责检索、项目和页面启动。
 - `app/dsp.py` 负责本地 WAV 处理。`app/prompts.py` 提供本地词表与可选翻译。`app/jobs.py` 串行管理批次，`app/engine.py` 在独立子进程加载可选推理库。
@@ -33,6 +34,15 @@ export SOUNDBENCH_DATA="$DATA"
 export SOUNDBENCH_PYTHON="$DATA/.venv/bin/python"
 "$SOUNDBENCH_PYTHON" -B -m unittest discover -s tests -v
 ```
+
+安装[可选 MCP 环境](agents.md)后，设置 `export SOUNDBENCH_MCP_PYTHON="$DATA/.mcp-venv/bin/python"` 再执行上述命令。可仅测试新模块：
+
+```bash
+"$SOUNDBENCH_PYTHON" -B -m unittest discover -s tests -p 'test_agent*.py' -v
+"$SOUNDBENCH_PYTHON" -B -m unittest tests.test_mcp_client -v
+```
+
+协议测试在临时工作区通过回环地址同时运行官方 SDK 的多个客户端，检查授权范围、跨库访问、项目资源、HTTPS、stdio、传输和撤销。未设置可选解释器时跳过相应测试。实机模型加载、局域网防火墙和另一台物理设备的连接需分别验证。
 
 核心测试用标准库合成 WAV，覆盖音频边界、搜索、关联、项目剪辑、导出、异常恢复、只读预检、重复迁移、工作区锁、服务和 CLI。仅真实离线翻译用例需要本机已安装的翻译模型。常规测试不加载音效权重，也不能代替生成试听。模型管理回归通过小型本机样本和模拟响应检查断点、离线缺件、同长度损坏、断电恢复、版本切换、排队快照和旧任务重试。验证真实下载和切换时，请使用独立的 `SOUNDBENCH_HOME`、`SOUNDBENCH_MODELS` 和 `SOUNDBENCH_PORT`。切勿在生产模型或素材唯一副本上模拟故障。
 
